@@ -1,0 +1,12 @@
+# Strumenti portatili locali (non caricare mai su GitHub)
+_installed_tools/
+
+# Dipendenze Node.js e build temporanee
+node_modules/
+.cache/
+
+# File di sistema e temporanei
+Thumbs.db
+desktop.ini
+.DS_Store
+*.log

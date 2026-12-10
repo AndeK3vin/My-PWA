@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Test PWA" />
+  <meta name="theme-color" content="#0071e3" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <title>Test PWA</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f5f5f7;
+      --card: #ffffff;
+      --text: #1d1d1f;
+      --muted: #6e6e73;
+      --accent: #0071e3;
+      --ok: #34c759;
+      --border: rgba(0, 0, 0, 0.08);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #000000;
+        --card: #1c1c1e;
+        --text: #f5f5f7;
+        --muted: #98989d;
+        --accent: #0a84ff;
+        --ok: #30d158;
+        --border: rgba(255, 255, 255, 0.12);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: calc(env(safe-area-inset-top, 20px) + 16px) 20px 40px;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    main { max-width: 520px; margin: 0 auto; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    h1 { margin: 0 0 8px; font-size: 1.6rem; }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      background: rgba(52, 199, 89, 0.15);
+      color: var(--ok);
+      margin-bottom: 12px;
+    }
+    .muted { color: var(--muted); font-size: 0.92rem; }
+    button {
+      width: 100%;
+      padding: 13px 16px;
+      border: none;
+      border-radius: 12px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:active { opacity: 0.85; }
+    ul { padding-left: 20px; margin: 8px 0 0; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.88em; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="card">
+      <span class="badge">HTTPS + PWA Attiva</span>
+      <h1>Test PWA</h1>
+      <p class="muted">Se vedi questa pagina dal tuo iPhone, il collegamento PC → GitHub → GitHub Pages funziona perfettamente.</p>
+    </div>
+
+    <div class="card">
+      <strong>Test salvataggio locale sul telefono</strong>
+      <p class="muted">Questo contatore è salvato solo nella memoria locale del dispositivo (<code>localStorage</code>) e resta memorizzato anche offline.</p>
+      <p>Contatore locale: <strong id="count">0</strong></p>
+      <button id="incBtn" type="button">+1 (Salva in locale)</button>
+    </div>
+
+    <div class="card">
+      <strong>Stato tecnico</strong>
+      <ul class="muted">
+        <li>Modalità installata (Home): <code id="standaloneStatus">verifica...</code></li>
+        <li>Service Worker (offline): <code id="swStatus">verifica...</code></li>
+      </ul>
+    </div>
+  </main>
+
+  <script>
+    // 1. Test salvataggio locale (nessun dato lascia il dispositivo)
+    const STORAGE_KEY = "test_pwa_counter";
+    const countEl = document.getElementById("count");
+    let count = Number(localStorage.getItem(STORAGE_KEY) || 0);
+    countEl.textContent = count;
+
+    document.getElementById("incBtn").addEventListener("click", () => {
+      count += 1;
+      localStorage.setItem(STORAGE_KEY, String(count));
+      countEl.textContent = count;
+    });
+
+    // 2. Verifica se l'app è aperta dalla schermata Home (standalone)
+    const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+    document.getElementById("standaloneStatus").textContent = isStandalone ? "Sì (schermo intero)" : "No (aperta in Safari)";
+
+    // 3. Registrazione Service Worker per funzionamento offline
+    const swStatus = document.getElementById("swStatus");
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("./sw.js")
+        .then(() => { swStatus.textContent = "Registrato (pronto offline)"; })
+        .catch((err) => { swStatus.textContent = "Errore: " + err.message; });
+    } else {
+      swStatus.textContent = "Non supportato";
+    }
+  </script>
+</body>
+</html>
