@@ -1,0 +1,253 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createEncryptedVault,
+  unlockVault,
+  encryptVaultPayload,
+  changeMasterPassword,
+  serializeEnvelope,
+  parseAndValidateEnvelope,
+  mergeVaultData,
+  findDuplicatePasswords,
+  createEmptyVaultData,
+  DEFAULT_PBKDF2_ITERATIONS,
+} from '../crypto.js';
+
+// Nei test rapidi usiamo 100.000 iterazioni (minimo consentito) per veloci verifiche,
+// ma testiamo anche il default reale a 600.000 iterazioni.
+const FAST_OPTS = { iterations: 100000 };
+
+test('creazione, cifratura e sblocco con default 600.000 iterazioni', async () => {
+  const initial = createEmptyVaultData();
+  initial.entries.push({
+    id: 'entry-1',
+    title: 'Email Test',
+    category: 'Email',
+    username: 'utente@esempio.test',
+    password: 'PasswordFittizia!123',
+    url: 'https://esempio.test',
+    notes: 'Nota di test',
+    favorite: true,
+    customFields: [{ id: 'cf-1', label: 'PIN', value: '9999', secret: true }],
+    createdAt: '2026-01-01T10:00:00.000Z',
+    updatedAt: '2026-01-01T10:00:00.000Z',
+  });
+
+  const { envelope, dekKey } = await createEncryptedVault('Master-Test-2026!', initial);
+  assert.equal(envelope.kdf.iterations, DEFAULT_PBKDF2_ITERATIONS);
+  assert.equal(dekKey.extractable, false, 'La DEK in RAM deve avere extractable: false');
+
+  // Nessun dato in chiaro presente nel JSON serializzato
+  const serialized = serializeEnvelope(envelope);
+  assert.equal(serialized.includes('Email Test'), false);
+  assert.equal(serialized.includes('PasswordFittizia!123'), false);
+  assert.equal(serialized.includes('utente@esempio.test'), false);
+  assert.equal(serialized.includes('9999'), false);
+
+  const parsed = parseAndValidateEnvelope(serialized);
+  const unlocked = await unlockVault(parsed, 'Master-Test-2026!');
+  assert.equal(unlocked.dekKey.extractable, false);
+  assert.equal(unlocked.data.entries.length, 1);
+  assert.equal(unlocked.data.entries[0].title, 'Email Test');
+  assert.equal(unlocked.data.entries[0].customFields[0].value, '9999');
+});
+
+test('Master Password errata rifiutata con errore INVALID_PASSWORD', async () => {
+  const { envelope } = await createEncryptedVault('PasswordCorretta#1', createEmptyVaultData(), FAST_OPTS);
+
+  await assert.rejects(
+    () => unlockVault(envelope, 'PasswordSbagliata#1'),
+    (err) => err.code === 'INVALID_PASSWORD'
+  );
+});
+
+test('manomissione di 1 bit del ciphertext rilevata da AES-GCM', async () => {
+  const { envelope } = await createEncryptedVault('PasswordCorretta#1', createEmptyVaultData(), FAST_OPTS);
+  const tampered = structuredClone(envelope);
+  const firstChar = tampered.cipher.ciphertext[0];
+  tampered.cipher.ciphertext = (firstChar === 'A' ? 'B' : 'A') + tampered.cipher.ciphertext.slice(1);
+
+  await assert.rejects(
+    () => unlockVault(tampered, 'PasswordCorretta#1'),
+    (err) => err.code === 'CORRUPTED_DATA'
+  );
+});
+
+test('salvataggio successivo genera sempre un nuovo IV casuale', async () => {
+  const { envelope, dekKey, data } = await createEncryptedVault('Master#2026', createEmptyVaultData(), FAST_OPTS);
+  data.entries.push({
+    id: 'entry-2',
+    title: 'Banca Test',
+    category: 'Banche',
+    username: 'mario',
+    password: 'SecretValue456',
+    url: '',
+    notes: '',
+    favorite: false,
+    customFields: [],
+    createdAt: '2026-01-02T10:00:00.000Z',
+    updatedAt: '2026-01-02T10:00:00.000Z',
+  });
+
+  const updatedEnvelope = await encryptVaultPayload(envelope, dekKey, data);
+  assert.notEqual(updatedEnvelope.cipher.iv, envelope.cipher.iv, 'Ogni salvataggio deve generare un nuovo IV');
+
+  const unlocked = await unlockVault(updatedEnvelope, 'Master#2026');
+  assert.equal(unlocked.data.entries.length, 1);
+  assert.equal(unlocked.data.entries[0].title, 'Banca Test');
+});
+
+test('cambio Master Password ruota salt, DEK e invalida la vecchia password', async () => {
+  const initial = createEmptyVaultData();
+  initial.entries.push({
+    id: 'e-1',
+    title: 'Account Test',
+    category: 'Lavoro',
+    username: 'dev',
+    password: 'abc',
+    url: '',
+    notes: '',
+    favorite: false,
+    customFields: [],
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  });
+
+  const { envelope } = await createEncryptedVault('VecchiaMaster!1', initial, FAST_OPTS);
+  const rotated = await changeMasterPassword(envelope, 'VecchiaMaster!1', 'NuovaMaster!2', FAST_OPTS);
+
+  assert.notEqual(rotated.envelope.kdf.salt, envelope.kdf.salt);
+
+  await assert.rejects(
+    () => unlockVault(rotated.envelope, 'VecchiaMaster!1'),
+    (err) => err.code === 'INVALID_PASSWORD'
+  );
+
+  const unlocked = await unlockVault(rotated.envelope, 'NuovaMaster!2');
+  assert.equal(unlocked.data.entries[0].title, 'Account Test');
+});
+
+test('mergeVaultData unisce voci per id e mantiene la più recente', () => {
+  const current = {
+    schemaVersion: 1,
+    categories: ['Email', 'Altro'],
+    entries: [
+      {
+        id: 'same-older',
+        title: 'Vecchia',
+        category: 'Email',
+        username: 'a',
+        password: 'p1',
+        updatedAt: '2026-01-01T10:00:00.000Z',
+      },
+      {
+        id: 'same-newer',
+        title: 'Locale più recente',
+        category: 'Email',
+        username: 'b',
+        password: 'p2',
+        updatedAt: '2026-02-01T10:00:00.000Z',
+      },
+    ],
+  };
+
+  const imported = {
+    schemaVersion: 1,
+    categories: ['Email', 'Casa', 'Altro'],
+    entries: [
+      {
+        id: 'same-older',
+        title: 'Aggiornata da backup',
+        category: 'Casa',
+        username: 'a',
+        password: 'p1-new',
+        updatedAt: '2026-03-01T10:00:00.000Z',
+      },
+      {
+        id: 'same-newer',
+        title: 'Backup vecchio',
+        category: 'Email',
+        username: 'b',
+        password: 'p2-old',
+        updatedAt: '2026-01-15T10:00:00.000Z',
+      },
+      {
+        id: 'only-in-backup',
+        title: 'Nuova da backup',
+        category: 'Casa',
+        username: 'c',
+        password: 'p3',
+        updatedAt: '2026-03-01T10:00:00.000Z',
+      },
+    ],
+  };
+
+  const { data, stats } = mergeVaultData(current, imported);
+  assert.deepEqual(stats, { added: 1, updated: 1, unchanged: 1, categoriesAdded: 1 });
+  assert.equal(data.entries.length, 3);
+  assert.equal(data.categories.includes('Casa'), true);
+
+  const byId = new Map(data.entries.map((e) => [e.id, e]));
+  assert.equal(byId.get('same-older').title, 'Aggiornata da backup');
+  assert.equal(byId.get('same-newer').title, 'Locale più recente');
+  assert.equal(byId.get('only-in-backup').title, 'Nuova da backup');
+});
+
+import {
+  calculateLockoutDelaySeconds,
+  evaluateBackupReminder,
+  DEFAULT_SETTINGS,
+} from '../storage.js';
+
+test('findDuplicatePasswords segnala solo password non vuote condivise', () => {
+  const duplicates = findDuplicatePasswords([
+    { id: '1', title: 'Sito A', password: 'uguale' },
+    { id: '2', title: 'Sito B', password: 'uguale' },
+    { id: '3', title: 'Sito C', password: 'unica' },
+    { id: '4', title: 'Sito D', password: '' },
+    { id: '5', title: 'Sito E', password: '' },
+  ]);
+
+  assert.equal(duplicates.size, 1);
+  assert.equal(duplicates.get('uguale').length, 2);
+});
+
+test('ritardo progressivo scatta ogni 3 errori e raddoppia fino al tetto', () => {
+  const settings = { ...DEFAULT_SETTINGS, failedAttemptsThreshold: 3, baseDelaySeconds: 5 };
+  assert.equal(calculateLockoutDelaySeconds(1, settings), 0);
+  assert.equal(calculateLockoutDelaySeconds(2, settings), 0);
+  assert.equal(calculateLockoutDelaySeconds(3, settings), 5);
+  assert.equal(calculateLockoutDelaySeconds(4, settings), 0);
+  assert.equal(calculateLockoutDelaySeconds(6, settings), 10);
+  assert.equal(calculateLockoutDelaySeconds(9, settings), 20);
+  assert.equal(calculateLockoutDelaySeconds(30, settings), 300);
+});
+
+test('promemoria backup rileva modifiche pendenti e scadenza in giorni', () => {
+  const settings = { ...DEFAULT_SETTINGS, backupReminderDays: 10 };
+  const now = Date.parse('2026-06-20T12:00:00.000Z');
+
+  const pending = evaluateBackupReminder(
+    { lastBackupAt: '2026-06-19T12:00:00.000Z', pendingChangesCount: 2 },
+    settings,
+    5,
+    now
+  );
+  assert.equal(pending.needed, true);
+
+  const fresh = evaluateBackupReminder(
+    { lastBackupAt: '2026-06-15T12:00:00.000Z', pendingChangesCount: 0 },
+    settings,
+    5,
+    now
+  );
+  assert.equal(fresh.needed, false);
+
+  const stale = evaluateBackupReminder(
+    { lastBackupAt: '2026-06-01T12:00:00.000Z', pendingChangesCount: 0 },
+    settings,
+    5,
+    now
+  );
+  assert.equal(stale.needed, true);
+});

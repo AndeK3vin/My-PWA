@@ -1,0 +1,1553 @@
+import {
+  createEmptyVaultData,
+  createEncryptedVault,
+  unlockVault,
+  encryptVaultPayload,
+  changeMasterPassword,
+  serializeEnvelope,
+  parseAndValidateEnvelope,
+  mergeVaultData,
+  findDuplicatePasswords,
+  generateId,
+  normalizeEntry,
+} from './crypto.js';
+
+import {
+  DEFAULT_SETTINGS,
+  loadEncryptedVault,
+  saveEncryptedVault,
+  loadSettings,
+  saveSettings,
+  loadBackupStatus,
+  incrementPendingChanges,
+  markBackupExported,
+  loadLockoutState,
+  saveLockoutState,
+  resetLockoutState,
+  wipeLocalStorage,
+  requestPersistentStorage,
+  calculateLockoutDelaySeconds,
+  evaluateBackupReminder,
+} from './storage.js';
+
+const APP_VERSION = 'v1.0.0';
+const PROTECTED_CATEGORY = 'Altro';
+
+// Stato applicativo (i dati decifrati e la DEK vivono SOLO qui in RAM e vengono azzerati al blocco)
+const state = {
+  envelope: null,
+  dekKey: null,
+  vaultData: null,
+  settings: { ...DEFAULT_SETTINGS },
+  backupStatus: { lastBackupAt: null, pendingChangesCount: 0 },
+  lockout: { failedAttempts: 0, lockedUntil: 0 },
+
+  currentView: 'loading',
+  selectedEntryId: null,
+  editingEntryId: null,
+  searchQuery: '',
+  activeFilter: 'ALL', // 'ALL' | 'FAVORITES' | 'DUPLICATES' | <nome categoria>
+
+  hiddenAtMs: null,
+  inactivityTimerId: null,
+  lockoutIntervalId: null,
+  toastTimerId: null,
+  pendingImportContext: null, // 'setup' | 'unlocked'
+};
+
+// Riferimenti DOM
+const $ = (id) => document.getElementById(id);
+
+const views = {
+  loading: $('view-loading'),
+  setup: $('view-setup'),
+  lock: $('view-lock'),
+  main: $('view-main'),
+  detail: $('view-detail'),
+  editor: $('view-editor'),
+  settings: $('view-settings'),
+};
+
+function isUnlocked() {
+  return Boolean(state.dekKey && state.vaultData);
+}
+
+function showView(name) {
+  state.currentView = name;
+  for (const [key, el] of Object.entries(views)) {
+    el.classList.toggle('hidden', key !== name);
+  }
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}
+
+function showToast(message) {
+  const el = $('toast');
+  el.textContent = message;
+  el.classList.remove('hidden');
+  clearTimeout(state.toastTimerId);
+  state.toastTimerId = setTimeout(() => {
+    el.classList.add('hidden');
+  }, 2600);
+}
+
+function formatDateTime(isoString) {
+  if (!isoString) return 'Mai';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return 'Data non valida';
+  return date.toLocaleString('it-IT', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function isSafeHttpUrl(url) {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+async function copyToClipboard(text, label = 'Testo') {
+  if (!text) return;
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    }
+    showToast(`${label} copiato negli appunti`);
+  } catch {
+    showToast('Impossibile copiare automaticamente');
+  }
+}
+
+/* =========================================================
+ * Gestione sicurezza sessione, auto-lock e Privacy Shield
+ * ========================================================= */
+
+function lockVault(reasonMessage = null) {
+  // Azzeriamo subito i riferimenti sensibili in RAM e puliamo il DOM
+  state.dekKey = null;
+  state.vaultData = null;
+  state.selectedEntryId = null;
+  state.editingEntryId = null;
+  state.hiddenAtMs = null;
+
+  clearTimeout(state.inactivityTimerId);
+  state.inactivityTimerId = null;
+
+  $('entries-list').replaceChildren();
+  $('detail-fields').replaceChildren();
+  $('custom-fields-list').replaceChildren();
+  $('unlock-password').value = '';
+  $('unlock-password').type = 'password';
+  $('unlock-error').classList.add('hidden');
+  closeModal();
+
+  if (state.envelope) {
+    showView('lock');
+    updateLockoutUI();
+    if (reasonMessage) {
+      showToast(reasonMessage);
+    }
+  } else {
+    showView('setup');
+  }
+}
+
+function resetInactivityTimer() {
+  clearTimeout(state.inactivityTimerId);
+  if (!isUnlocked()) return;
+
+  const ms = state.settings.inactivityLockMinutes * 60 * 1000;
+  state.inactivityTimerId = setTimeout(() => {
+    if (isUnlocked()) {
+      lockVault('Vault bloccato per inattività');
+    }
+  }, ms);
+}
+
+function handleVisibilityChange() {
+  const shield = $('privacy-shield');
+  if (document.hidden) {
+    if (isUnlocked()) {
+      shield.classList.remove('hidden');
+      state.hiddenAtMs = Date.now();
+      if (state.settings.backgroundLockSeconds === 0) {
+        lockVault();
+      }
+    }
+  } else {
+    if (isUnlocked() && state.hiddenAtMs !== null) {
+      const elapsedSec = (Date.now() - state.hiddenAtMs) / 1000;
+      state.hiddenAtMs = null;
+      if (elapsedSec >= state.settings.backgroundLockSeconds) {
+        lockVault('Vault bloccato al rientro');
+      } else {
+        resetInactivityTimer();
+      }
+    }
+    shield.classList.add('hidden');
+  }
+}
+
+function setupSessionListeners() {
+  document.addEventListener('visibilitychange', handleVisibilityChange);
+  window.addEventListener('pagehide', () => {
+    if (isUnlocked()) {
+      $('privacy-shield').classList.remove('hidden');
+      state.hiddenAtMs = Date.now();
+      if (state.settings.backgroundLockSeconds === 0) {
+        lockVault();
+      }
+    }
+  });
+  window.addEventListener('focus', () => {
+    if (!document.hidden) {
+      $('privacy-shield').classList.add('hidden');
+    }
+  });
+
+  const activityEvents = ['pointerdown', 'keydown', 'touchstart', 'scroll'];
+  for (const ev of activityEvents) {
+    window.addEventListener(ev, () => {
+      if (isUnlocked()) resetInactivityTimer();
+    }, { passive: true });
+  }
+}
+
+/* =========================================================
+ * Gestione ritardo progressivo su tentativi errati
+ * ========================================================= */
+
+function updateLockoutUI() {
+  clearInterval(state.lockoutIntervalId);
+  const banner = $('lockout-banner');
+  const submitBtn = $('unlock-submit');
+  const input = $('unlock-password');
+
+  const tick = () => {
+    const remainingMs = state.lockout.lockedUntil - Date.now();
+    if (remainingMs > 0) {
+      const secs = Math.ceil(remainingMs / 1000);
+      banner.textContent = `Troppi tentativi errati. Attendi ${secs} secondi prima di riprovare.`;
+      banner.classList.remove('hidden');
+      submitBtn.disabled = true;
+      input.disabled = true;
+    } else {
+      banner.classList.add('hidden');
+      submitBtn.disabled = false;
+      input.disabled = false;
+      clearInterval(state.lockoutIntervalId);
+    }
+  };
+
+  tick();
+  if (state.lockout.lockedUntil > Date.now()) {
+    state.lockoutIntervalId = setInterval(tick, 300);
+  }
+}
+
+/* =========================================================
+ * Persistenza dati cifrati + stato backup
+ * ========================================================= */
+
+async function persistVaultChanges(markModified = true) {
+  state.envelope = await encryptVaultPayload(state.envelope, state.dekKey, state.vaultData);
+  await saveEncryptedVault(state.envelope);
+  if (markModified) {
+    state.backupStatus = await incrementPendingChanges(1);
+  }
+  updateBackupIndicators();
+}
+
+function updateBackupIndicators() {
+  const entriesCount = state.vaultData ? state.vaultData.entries.length : 0;
+  const reminder = evaluateBackupReminder(state.backupStatus, state.settings, entriesCount);
+
+  $('settings-badge').classList.toggle('hidden', !reminder.needed);
+
+  const banner = $('backup-banner');
+  if (reminder.needed) {
+    $('backup-banner-msg').textContent = reminder.message;
+    banner.classList.remove('hidden');
+  } else {
+    banner.classList.add('hidden');
+  }
+
+  const statusText = state.backupStatus.lastBackupAt
+    ? `Ultimo backup esportato: ${formatDateTime(state.backupStatus.lastBackupAt)} · Modifiche non esportate: ${state.backupStatus.pendingChangesCount}`
+    : `Nessun backup ancora esportato · Modifiche pendenti: ${state.backupStatus.pendingChangesCount}`;
+  $('settings-backup-status').textContent = statusText;
+}
+
+/* =========================================================
+ * Rendering vista principale (Lista, Trova, Categorie, Duplicati)
+ * ========================================================= */
+
+function getDuplicateMap() {
+  if (!state.vaultData) return new Map();
+  return findDuplicatePasswords(state.vaultData.entries);
+}
+
+function renderMainView() {
+  if (!isUnlocked()) return;
+  updateBackupIndicators();
+  renderCategoryChips();
+  renderEntriesList();
+}
+
+function renderCategoryChips() {
+  const container = $('category-chips');
+  container.replaceChildren();
+
+  const entries = state.vaultData.entries;
+  const duplicatesMap = getDuplicateMap();
+  const duplicateEntryIds = new Set();
+  for (const list of duplicatesMap.values()) {
+    for (const item of list) duplicateEntryIds.add(item.id);
+  }
+
+  const favCount = entries.filter((e) => e.favorite).length;
+
+  const chips = [
+    { key: 'ALL', label: `Tutte (${entries.length})` },
+    { key: 'FAVORITES', label: `★ Preferiti (${favCount})` },
+  ];
+
+  if (duplicateEntryIds.size > 0) {
+    chips.push({
+      key: 'DUPLICATES',
+      label: `⚠ Duplicate (${duplicateEntryIds.size})`,
+      warning: true,
+    });
+  } else if (state.activeFilter === 'DUPLICATES') {
+    state.activeFilter = 'ALL';
+  }
+
+  for (const cat of state.vaultData.categories) {
+    const count = entries.filter((e) => e.category === cat).length;
+    chips.push({ key: cat, label: `${cat} (${count})` });
+  }
+
+  for (const item of chips) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'chip';
+    if (item.warning) btn.classList.add('chip-warning');
+    if (state.activeFilter === item.key) btn.classList.add('active');
+    btn.textContent = item.label;
+    btn.addEventListener('click', () => {
+      state.activeFilter = item.key;
+      renderCategoryChips();
+      renderEntriesList();
+    });
+    container.appendChild(btn);
+  }
+}
+
+function entryMatchesSearch(entry, query) {
+  if (!query) return true;
+  const q = query.toLowerCase();
+  const inBase =
+    entry.title.toLowerCase().includes(q) ||
+    entry.category.toLowerCase().includes(q) ||
+    entry.username.toLowerCase().includes(q) ||
+    entry.url.toLowerCase().includes(q) ||
+    entry.notes.toLowerCase().includes(q);
+  if (inBase) return true;
+
+  return entry.customFields.some(
+    (f) => f.label.toLowerCase().includes(q) || (!f.secret && f.value.toLowerCase().includes(q))
+  );
+}
+
+function renderEntriesList() {
+  const listEl = $('entries-list');
+  const emptyEl = $('empty-state');
+  const summaryEl = $('list-summary');
+  listEl.replaceChildren();
+
+  const duplicatesMap = getDuplicateMap();
+  const query = state.searchQuery.trim();
+
+  let filtered = state.vaultData.entries.filter((entry) => {
+    if (state.activeFilter === 'FAVORITES' && !entry.favorite) return false;
+    if (state.activeFilter === 'DUPLICATES') {
+      if (!entry.password || !duplicatesMap.has(entry.password)) return false;
+    } else if (state.activeFilter !== 'ALL' && state.activeFilter !== 'FAVORITES') {
+      if (entry.category !== state.activeFilter) return false;
+    }
+    return entryMatchesSearch(entry, query);
+  });
+
+  filtered.sort((a, b) => {
+    if (a.favorite !== b.favorite) return a.favorite ? -1 : 1;
+    return a.title.localeCompare(b.title, 'it', { sensitivity: 'base' });
+  });
+
+  const total = state.vaultData.entries.length;
+  summaryEl.textContent =
+    filtered.length === total
+      ? `${total} ${total === 1 ? 'voce salvata' : 'voci salvate'}`
+      : `${filtered.length} di ${total} voci visualizzate`;
+
+  if (filtered.length === 0) {
+    emptyEl.classList.remove('hidden');
+    if (total === 0) {
+      $('empty-state-title').textContent = 'Nessuna password salvata';
+      $('empty-state-desc').textContent = 'Tocca "+ Nuova" in alto per aggiungere la tua prima voce.';
+    } else {
+      $('empty-state-title').textContent = 'Nessun risultato trovato';
+      $('empty-state-desc').textContent = query
+        ? `Nessuna voce corrisponde a "${query}".`
+        : 'Nessuna voce in questa categoria.';
+    }
+    return;
+  }
+
+  emptyEl.classList.add('hidden');
+
+  for (const entry of filtered) {
+    const isDuplicate = Boolean(entry.password && duplicatesMap.has(entry.password));
+
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'entry-card';
+    card.addEventListener('click', () => openDetailView(entry.id));
+
+    const avatar = document.createElement('div');
+    avatar.className = 'entry-avatar';
+    avatar.textContent = (entry.title[0] || '?').toUpperCase();
+
+    const body = document.createElement('div');
+    body.className = 'entry-body';
+
+    const topRow = document.createElement('div');
+    topRow.className = 'entry-top-row';
+
+    const titleEl = document.createElement('span');
+    titleEl.className = 'entry-title';
+    titleEl.textContent = entry.title || '(Senza titolo)';
+    topRow.appendChild(titleEl);
+
+    if (entry.favorite) {
+      const star = document.createElement('span');
+      star.className = 'star-mark';
+      star.textContent = '★';
+      star.setAttribute('aria-label', 'Preferito');
+      topRow.appendChild(star);
+    }
+
+    body.appendChild(topRow);
+
+    if (entry.username) {
+      const userEl = document.createElement('div');
+      userEl.className = 'entry-user';
+      userEl.textContent = entry.username;
+      body.appendChild(userEl);
+    }
+
+    const meta = document.createElement('div');
+    meta.className = 'entry-meta';
+
+    const catTag = document.createElement('span');
+    catTag.className = 'tag';
+    catTag.textContent = entry.category;
+    meta.appendChild(catTag);
+
+    if (isDuplicate) {
+      const dupTag = document.createElement('span');
+      dupTag.className = 'tag tag-warning';
+      dupTag.textContent = '⚠ Password duplicata';
+      meta.appendChild(dupTag);
+    }
+
+    body.appendChild(meta);
+
+    const chevron = document.createElement('span');
+    chevron.className = 'entry-chevron';
+    chevron.textContent = '›';
+    chevron.setAttribute('aria-hidden', 'true');
+
+    card.append(avatar, body, chevron);
+    listEl.appendChild(card);
+  }
+}
+
+/* =========================================================
+ * Vista Dettaglio voce
+ * ========================================================= */
+
+function createDetailRow({ label, value, secret = false, copyable = false, isUrl = false, isNotes = false }) {
+  const row = document.createElement('div');
+  row.className = 'detail-row';
+
+  const labelEl = document.createElement('div');
+  labelEl.className = 'detail-label';
+  labelEl.textContent = label;
+  row.appendChild(labelEl);
+
+  const valueRow = document.createElement('div');
+  valueRow.className = 'detail-value-row';
+
+  let revealed = !secret;
+  let valueEl;
+
+  if (isUrl && isSafeHttpUrl(value)) {
+    valueEl = document.createElement('a');
+    valueEl.className = 'detail-value detail-link';
+    valueEl.href = value;
+    valueEl.target = '_blank';
+    valueEl.rel = 'noopener noreferrer';
+    valueEl.textContent = value;
+  } else {
+    valueEl = document.createElement('div');
+    valueEl.className = 'detail-value';
+    if (secret) valueEl.classList.add('mono');
+    if (isNotes) valueEl.classList.add('notes');
+    valueEl.textContent = secret ? '••••••••••••' : value;
+  }
+
+  valueRow.appendChild(valueEl);
+
+  if (secret || copyable) {
+    const actions = document.createElement('div');
+    actions.className = 'detail-actions';
+
+    if (secret) {
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'btn-icon';
+      toggleBtn.textContent = '👁';
+      toggleBtn.setAttribute('aria-label', `Mostra o nascondi ${label}`);
+      toggleBtn.addEventListener('click', () => {
+        revealed = !revealed;
+        valueEl.textContent = revealed ? value : '••••••••••••';
+        toggleBtn.textContent = revealed ? '🙈' : '👁';
+      });
+      actions.appendChild(toggleBtn);
+    }
+
+    if (copyable) {
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'btn btn-secondary btn-compact';
+      copyBtn.textContent = 'Copia';
+      copyBtn.addEventListener('click', () => copyToClipboard(value, label));
+      actions.appendChild(copyBtn);
+    }
+
+    valueRow.appendChild(actions);
+  }
+
+  row.appendChild(valueRow);
+  return row;
+}
+
+function openDetailView(entryId) {
+  const entry = state.vaultData.entries.find((e) => e.id === entryId);
+  if (!entry) return;
+
+  state.selectedEntryId = entryId;
+  $('detail-title').textContent = entry.title;
+  $('detail-category').textContent = entry.category;
+  $('detail-updated').textContent = `Aggiornata il ${formatDateTime(entry.updatedAt)}`;
+  $('detail-fav-btn').textContent = entry.favorite ? '★' : '☆';
+
+  // Controllo password duplicata
+  const dupBox = $('detail-duplicate-box');
+  const duplicatesMap = getDuplicateMap();
+  const shared = entry.password ? duplicatesMap.get(entry.password) : null;
+  if (shared && shared.length > 1) {
+    const others = shared.filter((e) => e.id !== entry.id).map((e) => e.title);
+    dupBox.textContent = `Attenzione: questa password è usata anche in: ${others.join(', ')}.`;
+    dupBox.classList.remove('hidden');
+  } else {
+    dupBox.classList.add('hidden');
+  }
+
+  const fieldsContainer = $('detail-fields');
+  fieldsContainer.replaceChildren();
+
+  if (entry.username) {
+    fieldsContainer.appendChild(
+      createDetailRow({ label: 'Username / Email', value: entry.username, copyable: true })
+    );
+  }
+
+  if (entry.password) {
+    fieldsContainer.appendChild(
+      createDetailRow({ label: 'Password', value: entry.password, secret: true, copyable: true })
+    );
+  }
+
+  if (entry.url) {
+    fieldsContainer.appendChild(
+      createDetailRow({ label: 'URL', value: entry.url, isUrl: true, copyable: true })
+    );
+  }
+
+  if (entry.notes) {
+    fieldsContainer.appendChild(
+      createDetailRow({ label: 'Note', value: entry.notes, isNotes: true })
+    );
+  }
+
+  for (const cf of entry.customFields) {
+    fieldsContainer.appendChild(
+      createDetailRow({
+        label: cf.label || 'Campo personalizzato',
+        value: cf.value,
+        secret: cf.secret,
+        copyable: Boolean(cf.value),
+      })
+    );
+  }
+
+  if (fieldsContainer.childElementCount === 0) {
+    const p = document.createElement('p');
+    p.className = 'muted small-text';
+    p.textContent = 'Nessun dettaglio salvato in questa voce.';
+    fieldsContainer.appendChild(p);
+  }
+
+  showView('detail');
+}
+
+/* =========================================================
+ * Editor (Aggiungi / Modifica voce + Campi personalizzati)
+ * ========================================================= */
+
+function populateCategorySelect(selectedCategory) {
+  const select = $('entry-category');
+  select.replaceChildren();
+  for (const cat of state.vaultData.categories) {
+    const opt = document.createElement('option');
+    opt.value = cat;
+    opt.textContent = cat;
+    select.appendChild(opt);
+  }
+  if (selectedCategory && state.vaultData.categories.includes(selectedCategory)) {
+    select.value = selectedCategory;
+  }
+}
+
+function addCustomFieldRow(field = { id: generateId(), label: '', value: '', secret: false }) {
+  const container = $('custom-fields-list');
+  const card = document.createElement('div');
+  card.className = 'custom-field-card';
+  card.dataset.fieldId = field.id || generateId();
+
+  const topRow = document.createElement('div');
+  topRow.className = 'custom-field-top';
+
+  const labelInput = document.createElement('input');
+  labelInput.type = 'text';
+  labelInput.className = 'cf-label';
+  labelInput.placeholder = 'Nome campo (es. PIN, Codice cliente)';
+  labelInput.value = field.label || '';
+
+  const removeBtn = document.createElement('button');
+  removeBtn.type = 'button';
+  removeBtn.className = 'btn-icon';
+  removeBtn.textContent = '✕';
+  removeBtn.setAttribute('aria-label', 'Rimuovi campo');
+  removeBtn.addEventListener('click', () => card.remove());
+
+  topRow.append(labelInput, removeBtn);
+
+  const valueInput = document.createElement('input');
+  valueInput.type = 'text';
+  valueInput.className = 'cf-value';
+  valueInput.placeholder = 'Valore';
+  valueInput.autocorrect = 'off';
+  valueInput.autocapitalize = 'off';
+  valueInput.spellcheck = false;
+  valueInput.value = field.value || '';
+
+  const secretLabel = document.createElement('label');
+  secretLabel.className = 'checkbox-row';
+  const secretCheckbox = document.createElement('input');
+  secretCheckbox.type = 'checkbox';
+  secretCheckbox.className = 'cf-secret';
+  secretCheckbox.checked = Boolean(field.secret);
+  const secretText = document.createElement('span');
+  secretText.textContent = 'Nascondi come campo segreto';
+  secretLabel.append(secretCheckbox, secretText);
+
+  card.append(topRow, valueInput, secretLabel);
+  container.appendChild(card);
+}
+
+function openEditorView(entryId = null) {
+  state.editingEntryId = entryId;
+  $('editor-error').classList.add('hidden');
+  $('quick-cat-row').classList.add('hidden');
+  $('quick-cat-input').value = '';
+  $('custom-fields-list').replaceChildren();
+  $('entry-password').type = 'password';
+
+  if (entryId) {
+    const entry = state.vaultData.entries.find((e) => e.id === entryId);
+    if (!entry) return;
+    $('editor-heading').textContent = 'Modifica voce';
+    $('entry-title').value = entry.title;
+    populateCategorySelect(entry.category);
+    $('entry-favorite').checked = entry.favorite;
+    $('entry-username').value = entry.username;
+    $('entry-password').value = entry.password;
+    $('entry-url').value = entry.url;
+    $('entry-notes').value = entry.notes;
+    for (const cf of entry.customFields) {
+      addCustomFieldRow(cf);
+    }
+  } else {
+    $('editor-heading').textContent = 'Nuova voce';
+    $('entry-title').value = '';
+    const defaultCat =
+      state.activeFilter !== 'ALL' &&
+      state.activeFilter !== 'FAVORITES' &&
+      state.activeFilter !== 'DUPLICATES' &&
+      state.vaultData.categories.includes(state.activeFilter)
+        ? state.activeFilter
+        : state.vaultData.categories[0] || PROTECTED_CATEGORY;
+    populateCategorySelect(defaultCat);
+    $('entry-favorite').checked = false;
+    $('entry-username').value = '';
+    $('entry-password').value = '';
+    $('entry-url').value = '';
+    $('entry-notes').value = '';
+  }
+
+  showView('editor');
+}
+
+async function saveEditorEntry() {
+  const title = $('entry-title').value.trim();
+  const errorEl = $('editor-error');
+  if (!title) {
+    errorEl.textContent = 'Il campo Titolo / Servizio è obbligatorio.';
+    errorEl.classList.remove('hidden');
+    return;
+  }
+
+  const customFields = [];
+  for (const card of $('custom-fields-list').querySelectorAll('.custom-field-card')) {
+    const label = card.querySelector('.cf-label').value.trim();
+    const value = card.querySelector('.cf-value').value;
+    const secret = card.querySelector('.cf-secret').checked;
+    if (label || value) {
+      customFields.push({
+        id: card.dataset.fieldId || generateId(),
+        label: label || 'Campo extra',
+        value,
+        secret,
+      });
+    }
+  }
+
+  const now = new Date().toISOString();
+  const isEditing = Boolean(state.editingEntryId);
+
+  if (isEditing) {
+    const idx = state.vaultData.entries.findIndex((e) => e.id === state.editingEntryId);
+    if (idx !== -1) {
+      const existing = state.vaultData.entries[idx];
+      state.vaultData.entries[idx] = normalizeEntry({
+        ...existing,
+        title,
+        category: $('entry-category').value,
+        favorite: $('entry-favorite').checked,
+        username: $('entry-username').value.trim(),
+        password: $('entry-password').value,
+        url: $('entry-url').value.trim(),
+        notes: $('entry-notes').value,
+        customFields,
+        updatedAt: now,
+      });
+    }
+  } else {
+    const newEntry = normalizeEntry({
+      id: generateId(),
+      title,
+      category: $('entry-category').value,
+      favorite: $('entry-favorite').checked,
+      username: $('entry-username').value.trim(),
+      password: $('entry-password').value,
+      url: $('entry-url').value.trim(),
+      notes: $('entry-notes').value,
+      customFields,
+      createdAt: now,
+      updatedAt: now,
+    });
+    state.vaultData.entries.push(newEntry);
+    state.selectedEntryId = newEntry.id;
+  }
+
+  await persistVaultChanges(true);
+  showToast(isEditing ? 'Voce aggiornata' : 'Nuova voce salvata');
+  renderMainView();
+  openDetailView(state.editingEntryId || state.selectedEntryId);
+}
+
+/* =========================================================
+ * Impostazioni, Categorie, Export/Import Backup
+ * ========================================================= */
+
+function openSettingsView() {
+  if (!isUnlocked()) return;
+  updateBackupIndicators();
+
+  $('set-bg-lock').value = state.settings.backgroundLockSeconds;
+  $('set-inactivity-lock').value = state.settings.inactivityLockMinutes;
+  $('set-failed-threshold').value = state.settings.failedAttemptsThreshold;
+  $('set-base-delay').value = state.settings.baseDelaySeconds;
+  $('set-reminder-days').value = state.settings.backupReminderDays;
+
+  $('mp-current').value = '';
+  $('mp-new').value = '';
+  $('mp-confirm').value = '';
+  $('mp-error').classList.add('hidden');
+
+  renderSettingsCategories();
+  showView('settings');
+}
+
+function renderSettingsCategories() {
+  const container = $('settings-categories-list');
+  container.replaceChildren();
+
+  for (const cat of state.vaultData.categories) {
+    const pill = document.createElement('span');
+    pill.className = 'cat-pill';
+
+    const label = document.createElement('span');
+    label.textContent = cat;
+    pill.appendChild(label);
+
+    if (cat !== PROTECTED_CATEGORY) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cat-remove-btn';
+      btn.textContent = '✕';
+      btn.setAttribute('aria-label', `Rimuovi categoria ${cat}`);
+      btn.addEventListener('click', () => confirmRemoveCategory(cat));
+      pill.appendChild(btn);
+    }
+
+    container.appendChild(pill);
+  }
+}
+
+function confirmRemoveCategory(categoryName) {
+  openModal({
+    title: `Rimuovere "${categoryName}"?`,
+    buildBody: (body) => {
+      const p = document.createElement('p');
+      p.className = 'muted small-text';
+      p.textContent = `Le voci attualmente in "${categoryName}" verranno spostate in "${PROTECTED_CATEGORY}".`;
+      body.appendChild(p);
+    },
+    actions: [
+      { label: 'Annulla', className: 'btn btn-secondary', onClick: closeModal },
+      {
+        label: 'Rimuovi',
+        className: 'btn btn-danger',
+        onClick: async () => {
+          state.vaultData.categories = state.vaultData.categories.filter((c) => c !== categoryName);
+          for (const entry of state.vaultData.entries) {
+            if (entry.category === categoryName) {
+              entry.category = PROTECTED_CATEGORY;
+              entry.updatedAt = new Date().toISOString();
+            }
+          }
+          if (state.activeFilter === categoryName) {
+            state.activeFilter = 'ALL';
+          }
+          await persistVaultChanges(true);
+          closeModal();
+          renderSettingsCategories();
+          showToast(`Categoria "${categoryName}" rimossa`);
+        },
+      },
+    ],
+  });
+}
+
+async function exportBackupFile() {
+  if (!state.envelope) return;
+
+  const json = serializeEnvelope(state.envelope);
+  const datePart = new Date().toISOString().slice(0, 10);
+  const fileName = `pw-vault-backup-${datePart}.vault.json`;
+  const blob = new Blob([json], { type: 'application/json' });
+
+  // Su iOS / dispositivi con Web Share API per file, apre il foglio nativo "Salva su File / iCloud Drive"
+  try {
+    const file = new File([blob], fileName, { type: 'application/json' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({
+        files: [file],
+        title: 'Backup PW Vault',
+      });
+      state.backupStatus = await markBackupExported();
+      updateBackupIndicators();
+      showToast('Backup cifrato esportato');
+      return;
+    }
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      showToast('Esportazione annullata');
+      return;
+    }
+    // Se navigator.share fallisce per altro motivo, passiamo al download classico
+  }
+
+  // Download classico (PC Windows/Mac o browser senza share file)
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+  state.backupStatus = await markBackupExported();
+  updateBackupIndicators();
+  showToast(`File ${fileName} scaricato`);
+}
+
+function triggerImportPicker(context) {
+  state.pendingImportContext = context;
+  const input = $('import-file-input');
+  input.value = '';
+  input.click();
+}
+
+async function handleImportFileSelected(file) {
+  let envelope;
+  try {
+    const text = await file.text();
+    envelope = parseAndValidateEnvelope(text);
+  } catch (err) {
+    showToast(err.message || 'File di backup non valido');
+    return;
+  }
+
+  const fromSetup = state.pendingImportContext === 'setup';
+
+  openModal({
+    title: fromSetup ? 'Ripristina da backup' : 'Importa backup cifrato',
+    buildBody: (body) => {
+      const desc = document.createElement('p');
+      desc.className = 'muted small-text';
+      desc.textContent = fromSetup
+        ? `Inserisci la Master Password del file "${file.name}" per importare il vault su questo dispositivo.`
+        : `Inserisci la Master Password del file "${file.name}" e scegli come importare le voci.`;
+      body.appendChild(desc);
+
+      const field = document.createElement('label');
+      field.className = 'field';
+      const span = document.createElement('span');
+      span.textContent = 'Master Password del backup';
+      const pwdInput = document.createElement('input');
+      pwdInput.id = 'modal-import-pwd';
+      pwdInput.type = 'password';
+      pwdInput.autocomplete = 'off';
+      pwdInput.placeholder = 'Master Password';
+      field.append(span, pwdInput);
+      body.appendChild(field);
+
+      if (!fromSetup) {
+        const group = document.createElement('div');
+        group.className = 'radio-group';
+
+        const optMerge = document.createElement('label');
+        optMerge.className = 'radio-option';
+        const rMerge = document.createElement('input');
+        rMerge.type = 'radio';
+        rMerge.name = 'import-mode';
+        rMerge.value = 'merge';
+        rMerge.checked = true;
+        const tMerge = document.createElement('div');
+        const bMerge = document.createElement('strong');
+        bMerge.textContent = 'Unisci (Merge) — consigliato';
+        const sMerge = document.createElement('p');
+        sMerge.className = 'muted small-text';
+        sMerge.textContent = 'Aggiunge le voci mancanti e aggiorna solo quelle modificate più di recente.';
+        tMerge.append(bMerge, sMerge);
+        optMerge.append(rMerge, tMerge);
+
+        const optReplace = document.createElement('label');
+        optReplace.className = 'radio-option';
+        const rReplace = document.createElement('input');
+        rReplace.type = 'radio';
+        rReplace.name = 'import-mode';
+        rReplace.value = 'replace';
+        const tReplace = document.createElement('div');
+        const bReplace = document.createElement('strong');
+        bReplace.textContent = 'Sostituisci tutto';
+        const sReplace = document.createElement('p');
+        sReplace.className = 'muted small-text';
+        sReplace.textContent = 'Sovrascrive completamente tutte le voci attualmente presenti su questo dispositivo.';
+        tReplace.append(bReplace, sReplace);
+        optReplace.append(rReplace, tReplace);
+
+        group.append(optMerge, optReplace);
+        body.appendChild(group);
+      }
+
+      const errEl = document.createElement('p');
+      errEl.id = 'modal-import-err';
+      errEl.className = 'error-text hidden';
+      body.appendChild(errEl);
+    },
+    actions: [
+      { label: 'Annulla', className: 'btn btn-secondary', onClick: closeModal },
+      {
+        label: fromSetup ? 'Ripristina' : 'Importa',
+        className: 'btn btn-primary',
+        onClick: async (btn) => {
+          const pwd = $('modal-import-pwd').value;
+          const errEl = $('modal-import-err');
+          errEl.classList.add('hidden');
+          if (!pwd) {
+            errEl.textContent = 'Inserisci la Master Password del backup.';
+            errEl.classList.remove('hidden');
+            return;
+          }
+
+          btn.disabled = true;
+          btn.textContent = 'Decifratura…';
+
+          try {
+            const unlocked = await unlockVault(envelope, pwd);
+
+            if (fromSetup) {
+              state.envelope = envelope;
+              state.dekKey = unlocked.dekKey;
+              state.vaultData = unlocked.data;
+              await saveEncryptedVault(state.envelope);
+              state.backupStatus = await markBackupExported();
+              await resetLockoutState();
+              closeModal();
+              resetInactivityTimer();
+              renderMainView();
+              showView('main');
+              showToast(`Vault ripristinato (${state.vaultData.entries.length} voci)`);
+            } else {
+              const modeRadio = document.querySelector('input[name="import-mode"]:checked');
+              const mode = modeRadio ? modeRadio.value : 'merge';
+
+              if (mode === 'replace') {
+                state.vaultData = unlocked.data;
+                await persistVaultChanges(false);
+                state.backupStatus = await markBackupExported();
+                updateBackupIndicators();
+                closeModal();
+                renderMainView();
+                showView('main');
+                showToast(`Vault sostituito (${state.vaultData.entries.length} voci)`);
+              } else {
+                const result = mergeVaultData(state.vaultData, unlocked.data);
+                state.vaultData = result.data;
+                await persistVaultChanges(true);
+                closeModal();
+                renderMainView();
+                showView('main');
+                showToast(
+                  `Merge completato: +${result.stats.added} nuove, ${result.stats.updated} aggiornate`
+                );
+              }
+            }
+          } catch (err) {
+            errEl.textContent = err.message || 'Errore durante la decifratura del backup.';
+            errEl.classList.remove('hidden');
+            btn.disabled = false;
+            btn.textContent = fromSetup ? 'Ripristina' : 'Importa';
+          }
+        },
+      },
+    ],
+  });
+}
+
+/* =========================================================
+ * Modale generica
+ * ========================================================= */
+
+function openModal({ title, buildBody, actions }) {
+  $('modal-title').textContent = title;
+  const body = $('modal-body');
+  const actionsEl = $('modal-actions');
+  body.replaceChildren();
+  actionsEl.replaceChildren();
+
+  buildBody(body);
+
+  for (const act of actions) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = act.className || 'btn btn-secondary';
+    btn.textContent = act.label;
+    btn.addEventListener('click', () => act.onClick(btn));
+    actionsEl.appendChild(btn);
+  }
+
+  $('modal-backdrop').classList.remove('hidden');
+}
+
+function closeModal() {
+  $('modal-backdrop').classList.add('hidden');
+  $('modal-body').replaceChildren();
+  $('modal-actions').replaceChildren();
+}
+
+/* =========================================================
+ * Collegamento eventi DOM
+ * ========================================================= */
+
+function bindEvents() {
+  // Toggle visibilità campi password statici
+  document.querySelectorAll('.toggle-vis').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = $(btn.dataset.target);
+      if (!target) return;
+      const showing = target.type === 'text';
+      target.type = showing ? 'password' : 'text';
+      btn.textContent = showing ? '👁' : '🙈';
+    });
+  });
+
+  // Setup iniziale
+  $('setup-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pwd = $('setup-password').value;
+    const confirm = $('setup-confirm').value;
+    const errEl = $('setup-error');
+    const submitBtn = $('setup-submit');
+    errEl.classList.add('hidden');
+
+    if (pwd.length < 8) {
+      errEl.textContent = 'La Master Password deve avere almeno 8 caratteri.';
+      errEl.classList.remove('hidden');
+      return;
+    }
+    if (pwd !== confirm) {
+      errEl.textContent = 'Le due Master Password non coincidono.';
+      errEl.classList.remove('hidden');
+      return;
+    }
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Creazione cifrata…';
+
+    try {
+      const created = await createEncryptedVault(pwd, createEmptyVaultData());
+      state.envelope = created.envelope;
+      state.dekKey = created.dekKey;
+      state.vaultData = created.data;
+      await saveEncryptedVault(state.envelope);
+      await requestPersistentStorage();
+
+      $('setup-password').value = '';
+      $('setup-confirm').value = '';
+      resetInactivityTimer();
+      renderMainView();
+      showView('main');
+      showToast('Cassaforte creata con successo');
+    } catch (err) {
+      errEl.textContent = err.message || 'Errore nella creazione del vault.';
+      errEl.classList.remove('hidden');
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Crea cassaforte cifrata';
+    }
+  });
+
+  $('setup-import-btn').addEventListener('click', () => triggerImportPicker('setup'));
+
+  // Sblocco / Login
+  $('unlock-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (state.lockout.lockedUntil > Date.now()) {
+      updateLockoutUI();
+      return;
+    }
+
+    const pwd = $('unlock-password').value;
+    const errEl = $('unlock-error');
+    const submitBtn = $('unlock-submit');
+    errEl.classList.add('hidden');
+
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Verifica in corso…';
+
+    try {
+      const unlocked = await unlockVault(state.envelope, pwd);
+      state.dekKey = unlocked.dekKey;
+      state.vaultData = unlocked.data;
+      state.lockout = await resetLockoutState();
+      $('unlock-password').value = '';
+      $('unlock-password').type = 'password';
+
+      resetInactivityTimer();
+      renderMainView();
+      showView('main');
+    } catch (err) {
+      if (err.code === 'INVALID_PASSWORD') {
+        const nextFailed = state.lockout.failedAttempts + 1;
+        const delaySec = calculateLockoutDelaySeconds(nextFailed, state.settings);
+        const lockedUntil = delaySec > 0 ? Date.now() + delaySec * 1000 : 0;
+        state.lockout = await saveLockoutState({ failedAttempts: nextFailed, lockedUntil });
+
+        const threshold = state.settings.failedAttemptsThreshold;
+        const mod = nextFailed % threshold;
+        if (delaySec > 0) {
+          errEl.textContent = `Master Password errata (${nextFailed} errori). Blocco temporaneo di ${delaySec}s.`;
+        } else {
+          errEl.textContent = `Master Password non valida (tentativo ${mod}/${threshold} prima del ritardo).`;
+        }
+        errEl.classList.remove('hidden');
+        updateLockoutUI();
+      } else {
+        errEl.textContent = err.message || 'Impossibile aprire il vault.';
+        errEl.classList.remove('hidden');
+      }
+      $('unlock-password').select();
+    } finally {
+      if (state.lockout.lockedUntil <= Date.now()) {
+        submitBtn.disabled = false;
+      }
+      submitBtn.textContent = 'Sblocca';
+    }
+  });
+
+  // Header principale
+  $('btn-add-entry').addEventListener('click', () => openEditorView(null));
+  $('btn-open-settings').addEventListener('click', openSettingsView);
+  $('btn-lock-now').addEventListener('click', () => lockVault('Vault bloccato'));
+  $('banner-export-btn').addEventListener('click', exportBackupFile);
+
+  // Barra Trova
+  const searchInput = $('search-input');
+  const searchClear = $('search-clear');
+  searchInput.addEventListener('input', () => {
+    state.searchQuery = searchInput.value;
+    searchClear.classList.toggle('hidden', state.searchQuery.length === 0);
+    renderEntriesList();
+  });
+  searchClear.addEventListener('click', () => {
+    searchInput.value = '';
+    state.searchQuery = '';
+    searchClear.classList.add('hidden');
+    renderEntriesList();
+    searchInput.focus();
+  });
+
+  // Vista Dettaglio
+  $('detail-back').addEventListener('click', () => {
+    renderMainView();
+    showView('main');
+  });
+
+  $('detail-edit-btn').addEventListener('click', () => {
+    if (state.selectedEntryId) openEditorView(state.selectedEntryId);
+  });
+
+  $('detail-fav-btn').addEventListener('click', async () => {
+    const entry = state.vaultData.entries.find((e) => e.id === state.selectedEntryId);
+    if (!entry) return;
+    entry.favorite = !entry.favorite;
+    entry.updatedAt = new Date().toISOString();
+    $('detail-fav-btn').textContent = entry.favorite ? '★' : '☆';
+    await persistVaultChanges(true);
+    showToast(entry.favorite ? 'Aggiunto ai preferiti' : 'Rimosso dai preferiti');
+  });
+
+  $('detail-delete-btn').addEventListener('click', () => {
+    const entry = state.vaultData.entries.find((e) => e.id === state.selectedEntryId);
+    if (!entry) return;
+    openModal({
+      title: `Eliminare "${entry.title}"?`,
+      buildBody: (body) => {
+        const p = document.createElement('p');
+        p.className = 'muted small-text';
+        p.textContent = 'Questa voce verrà eliminata dal vault locale (se hai un backup precedente resterà comunque lì).';
+        body.appendChild(p);
+      },
+      actions: [
+        { label: 'Annulla', className: 'btn btn-secondary', onClick: closeModal },
+        {
+          label: 'Elimina',
+          className: 'btn btn-danger',
+          onClick: async () => {
+            state.vaultData.entries = state.vaultData.entries.filter((e) => e.id !== entry.id);
+            await persistVaultChanges(true);
+            closeModal();
+            renderMainView();
+            showView('main');
+            showToast('Voce eliminata');
+          },
+        },
+      ],
+    });
+  });
+
+  // Vista Editor
+  $('editor-cancel').addEventListener('click', () => {
+    if (state.editingEntryId) {
+      openDetailView(state.editingEntryId);
+    } else {
+      renderMainView();
+      showView('main');
+    }
+  });
+
+  $('editor-save-top').addEventListener('click', () => {
+    $('editor-form').requestSubmit();
+  });
+
+  $('editor-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await saveEditorEntry();
+  });
+
+  $('btn-add-custom-field').addEventListener('click', () => addCustomFieldRow());
+
+  $('btn-quick-add-cat').addEventListener('click', () => {
+    const row = $('quick-cat-row');
+    row.classList.toggle('hidden');
+    if (!row.classList.contains('hidden')) {
+      $('quick-cat-input').focus();
+    }
+  });
+
+  $('quick-cat-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      $('quick-cat-confirm').click();
+    }
+  });
+
+  $('quick-cat-confirm').addEventListener('click', async () => {
+    const name = $('quick-cat-input').value.trim();
+    if (!name) return;
+    if (!state.vaultData.categories.includes(name)) {
+      state.vaultData.categories.push(name);
+      await persistVaultChanges(true);
+    }
+    populateCategorySelect(name);
+    $('quick-cat-input').value = '';
+    $('quick-cat-row').classList.add('hidden');
+    showToast(`Categoria "${name}" aggiunta`);
+  });
+
+  // Vista Impostazioni
+  $('settings-back').addEventListener('click', () => {
+    renderMainView();
+    showView('main');
+  });
+
+  $('btn-export-backup').addEventListener('click', exportBackupFile);
+  $('btn-import-backup').addEventListener('click', () => triggerImportPicker('unlocked'));
+
+  $('import-file-input').addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (file) handleImportFileSelected(file);
+  });
+
+  $('settings-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    state.settings = await saveSettings({
+      backgroundLockSeconds: $('set-bg-lock').value,
+      inactivityLockMinutes: $('set-inactivity-lock').value,
+      failedAttemptsThreshold: $('set-failed-threshold').value,
+      baseDelaySeconds: $('set-base-delay').value,
+      backupReminderDays: $('set-reminder-days').value,
+    });
+    resetInactivityTimer();
+    updateBackupIndicators();
+    showToast('Preferenze salvate');
+  });
+
+  $('new-category-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      $('btn-add-category').click();
+    }
+  });
+
+  $('btn-add-category').addEventListener('click', async () => {
+    const input = $('new-category-input');
+    const name = input.value.trim();
+    if (!name) return;
+    if (state.vaultData.categories.includes(name)) {
+      showToast('Categoria già esistente');
+      return;
+    }
+    state.vaultData.categories.push(name);
+    await persistVaultChanges(true);
+    input.value = '';
+    renderSettingsCategories();
+    showToast(`Categoria "${name}" aggiunta`);
+  });
+
+  $('change-mp-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const cur = $('mp-current').value;
+    const next = $('mp-new').value;
+    const conf = $('mp-confirm').value;
+    const errEl = $('mp-error');
+    const btn = $('mp-submit');
+    errEl.classList.add('hidden');
+
+    if (next.length < 8) {
+      errEl.textContent = 'La nuova Master Password deve avere almeno 8 caratteri.';
+      errEl.classList.remove('hidden');
+      return;
+    }
+    if (next !== conf) {
+      errEl.textContent = 'Le due nuove Master Password non coincidono.';
+      errEl.classList.remove('hidden');
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = 'Ricifratura vault…';
+
+    try {
+      const rotated = await changeMasterPassword(state.envelope, cur, next);
+      state.envelope = rotated.envelope;
+      state.dekKey = rotated.dekKey;
+      state.vaultData = rotated.data;
+      await saveEncryptedVault(state.envelope);
+      state.backupStatus = await incrementPendingChanges(1);
+      updateBackupIndicators();
+
+      $('mp-current').value = '';
+      $('mp-new').value = '';
+      $('mp-confirm').value = '';
+      showToast('Master Password aggiornata — esporta un nuovo backup');
+    } catch (err) {
+      errEl.textContent = err.message || 'Errore durante il cambio Master Password.';
+      errEl.classList.remove('hidden');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Aggiorna Master Password';
+    }
+  });
+
+  $('btn-wipe-vault').addEventListener('click', () => {
+    openModal({
+      title: 'Eliminare il vault locale?',
+      buildBody: (body) => {
+        const p = document.createElement('p');
+        p.className = 'muted small-text';
+        p.textContent =
+          'Tutti i dati salvati su questo dispositivo verranno cancellati definitivamente. Digita ELIMINA per confermare.';
+        const input = document.createElement('input');
+        input.id = 'modal-wipe-confirm';
+        input.type = 'text';
+        input.placeholder = 'Digita ELIMINA';
+        input.autocorrect = 'off';
+        input.spellcheck = false;
+        body.append(p, input);
+      },
+      actions: [
+        { label: 'Annulla', className: 'btn btn-secondary', onClick: closeModal },
+        {
+          label: 'Elimina definitivamente',
+          className: 'btn btn-danger',
+          onClick: async () => {
+            if ($('modal-wipe-confirm').value.trim().toUpperCase() !== 'ELIMINA') {
+              showToast('Digita ELIMINA per confermare');
+              return;
+            }
+            await wipeLocalStorage();
+            state.envelope = null;
+            state.dekKey = null;
+            state.vaultData = null;
+            state.backupStatus = { lastBackupAt: null, pendingChangesCount: 0 };
+            state.lockout = { failedAttempts: 0, lockedUntil: 0 };
+            closeModal();
+            showView('setup');
+            showToast('Vault locale eliminato');
+          },
+        },
+      ],
+    });
+  });
+
+  // Chiusura modale cliccando sullo sfondo
+  $('modal-backdrop').addEventListener('click', (e) => {
+    if (e.target === $('modal-backdrop')) {
+      closeModal();
+    }
+  });
+}
+
+/* =========================================================
+ * Registrazione Service Worker + Avvio applicazione
+ * ========================================================= */
+
+async function registerServiceWorker() {
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    await navigator.serviceWorker.register('./sw.js', { scope: './' });
+  } catch {
+    // Non bloccante in ambienti locali senza SW
+  }
+}
+
+async function init() {
+  document.querySelectorAll('.app-version').forEach((el) => {
+    el.textContent = APP_VERSION;
+  });
+
+  bindEvents();
+  setupSessionListeners();
+  registerServiceWorker();
+
+  try {
+    const [envelope, settings, backupStatus, lockout] = await Promise.all([
+      loadEncryptedVault(),
+      loadSettings(),
+      loadBackupStatus(),
+      loadLockoutState(),
+    ]);
+
+    state.envelope = envelope;
+    state.settings = settings;
+    state.backupStatus = backupStatus;
+    state.lockout = lockout;
+
+    if (state.envelope) {
+      showView('lock');
+      updateLockoutUI();
+    } else {
+      showView('setup');
+    }
+  } catch {
+    showView('setup');
+    showToast('Errore di accesso allo storage locale');
+  }
+}
+
+init();

@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self';"
+  />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="PW Vault" />
+  <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+  <title>PW Vault</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Oscuramento immediato in background (Privacy Shield per App Switcher iOS) -->
+  <div id="privacy-shield" class="privacy-shield hidden" aria-hidden="true">
+    <div class="shield-content">
+      <div class="app-emblem" aria-hidden="true">🔒</div>
+      <p class="shield-title">PW Vault</p>
+      <p class="shield-subtitle">Contenuto protetto</p>
+    </div>
+  </div>
+
+  <!-- 1. SCHERMATA CARICAMENTO -->
+  <section id="view-loading" class="view view-center">
+    <div class="auth-card">
+      <div class="app-emblem" aria-hidden="true">🔐</div>
+      <h1>PW Vault</h1>
+      <p class="muted">Inizializzazione archivio locale…</p>
+    </div>
+  </section>
+
+  <!-- 2. SCHERMATA SETUP INIZIALE -->
+  <section id="view-setup" class="view view-center hidden">
+    <div class="auth-card">
+      <div class="app-emblem" aria-hidden="true">🔐</div>
+      <h1>Crea il tuo PW Vault</h1>
+      <p class="muted">
+        Imposta la tua <strong>Master Password</strong>. Proteggerà l'intero archivio con cifratura locale AES-256.
+      </p>
+
+      <div class="info-box warning">
+        <strong>Importante:</strong> la Master Password non viene mai salvata da nessuna parte. Se la dimentichi, nessuno potrà recuperarla.
+      </div>
+
+      <form id="setup-form" class="stack" autocomplete="off">
+        <label class="field">
+          <span>Master Password (minimo 8 caratteri)</span>
+          <div class="input-row">
+            <input
+              id="setup-password"
+              type="password"
+              required
+              minlength="8"
+              autocomplete="new-password"
+              autocorrect="off"
+              autocapitalize="off"
+              spellcheck="false"
+              placeholder="Scegli una password robusta"
+            />
+            <button type="button" class="btn-icon toggle-vis" data-target="setup-password" aria-label="Mostra o nascondi password">👁</button>
+          </div>
+        </label>
+
+        <label class="field">
+          <span>Conferma Master Password</span>
+          <div class="input-row">
+            <input
+              id="setup-confirm"
+              type="password"
+              required
+              minlength="8"
+              autocomplete="new-password"
+              autocorrect="off"
+              autocapitalize="off"
+              spellcheck="false"
+              placeholder="Ripeti la Master Password"
+            />
+            <button type="button" class="btn-icon toggle-vis" data-target="setup-confirm" aria-label="Mostra o nascondi conferma">👁</button>
+          </div>
+        </label>
+
+        <p id="setup-error" class="error-text hidden" role="alert"></p>
+
+        <button id="setup-submit" type="submit" class="btn btn-primary btn-full">
+          Crea cassaforte cifrata
+        </button>
+      </form>
+
+      <div class="divider"><span>oppure</span></div>
+
+      <button id="setup-import-btn" type="button" class="btn btn-secondary btn-full">
+        Importa da backup (.vault.json)
+      </button>
+
+      <p class="version-footnote">PW Vault <span class="app-version">v1.0.0</span> · 100% locale e offline</p>
+    </div>
+  </section>
+
+  <!-- 3. SCHERMATA BLOCCO / LOGIN -->
+  <section id="view-lock" class="view view-center hidden">
+    <div class="auth-card">
+      <div class="app-emblem" aria-hidden="true">🔒</div>
+      <h1>PW Vault</h1>
+      <p class="muted">Inserisci la Master Password per sbloccare le tue credenziali.</p>
+
+      <form id="unlock-form" class="stack" autocomplete="off">
+        <label class="field">
+          <span>Master Password</span>
+          <div class="input-row">
+            <input
+              id="unlock-password"
+              type="password"
+              required
+              autocomplete="current-password"
+              autocorrect="off"
+              autocapitalize="off"
+              spellcheck="false"
+              placeholder="Master Password"
+            />
+            <button type="button" class="btn-icon toggle-vis" data-target="unlock-password" aria-label="Mostra o nascondi Master Password">👁</button>
+          </div>
+        </label>
+
+        <div id="lockout-banner" class="info-box danger hidden" role="alert"></div>
+        <p id="unlock-error" class="error-text hidden" role="alert"></p>
+
+        <button id="unlock-submit" type="submit" class="btn btn-primary btn-full">
+          Sblocca
+        </button>
+      </form>
+
+      <p class="version-footnote">PW Vault <span class="app-version">v1.0.0</span> · Cifratura AES-256-GCM</p>
+    </div>
+  </section>
+
+  <!-- 4. SCHERMATA PRINCIPALE (LISTA PASSWORD) -->
+  <section id="view-main" class="view hidden">
+    <header class="sticky-header">
+      <div class="header-top">
+        <div class="brand-group">
+          <h1 class="brand-title">PW Vault</h1>
+          <span class="version-pill app-version">v1.0.0</span>
+        </div>
+
+        <div class="header-actions">
+          <button id="btn-add-entry" type="button" class="btn btn-primary btn-compact" aria-label="Aggiungi nuova voce">
+            + Nuova
+          </button>
+          <button id="btn-open-settings" type="button" class="btn-icon has-badge" aria-label="Impostazioni e Backup" title="Impostazioni e Backup">
+            ⚙
+            <span id="settings-badge" class="badge-dot hidden" aria-hidden="true"></span>
+          </button>
+          <button id="btn-lock-now" type="button" class="btn-icon" aria-label="Blocca subito" title="Blocca subito">
+            🔒
+          </button>
+        </div>
+      </div>
+
+      <!-- Barra Trova sempre accessibile -->
+      <div class="search-bar">
+        <span class="search-icon" aria-hidden="true">🔍</span>
+        <input
+          id="search-input"
+          type="search"
+          autocomplete="off"
+          autocorrect="off"
+          spellcheck="false"
+          placeholder="Trova per titolo, username, categoria, note…"
+          aria-label="Trova password"
+        />
+        <button id="search-clear" type="button" class="search-clear hidden" aria-label="Pulisci ricerca">✕</button>
+      </div>
+
+      <!-- Filtri rapidi per categorie, preferiti e duplicati -->
+      <div id="category-chips" class="chips-bar" role="tablist" aria-label="Filtro categorie"></div>
+    </header>
+
+    <main class="main-content">
+      <!-- Promemoria backup manuale -->
+      <div id="backup-banner" class="backup-banner hidden" role="status">
+        <div class="backup-banner-text">
+          <strong>Promemoria backup</strong>
+          <p id="backup-banner-msg"></p>
+        </div>
+        <button id="banner-export-btn" type="button" class="btn btn-primary btn-compact">
+          Esporta ora
+        </button>
+      </div>
+
+      <div id="list-summary" class="list-summary"></div>
+      <div id="entries-list" class="entries-list"></div>
+
+      <div id="empty-state" class="empty-state hidden">
+        <p id="empty-state-title" class="empty-title">Nessuna voce salvata</p>
+        <p id="empty-state-desc" class="muted">Tocca "+ Nuova" in alto per salvare la tua prima password.</p>
+      </div>
+    </main>
+  </section>
+
+  <!-- 5. SCHERMATA DETTAGLIO VOCE -->
+  <section id="view-detail" class="view hidden">
+    <header class="sticky-header sub-header">
+      <button id="detail-back" type="button" class="btn-text">← Indietro</button>
+      <div class="header-actions">
+        <button id="detail-fav-btn" type="button" class="btn-icon" aria-label="Preferito">☆</button>
+        <button id="detail-edit-btn" type="button" class="btn btn-primary btn-compact">Modifica</button>
+      </div>
+    </header>
+
+    <main class="main-content stack">
+      <div class="detail-hero">
+        <div class="detail-title-row">
+          <h2 id="detail-title"></h2>
+          <span id="detail-category" class="tag"></span>
+        </div>
+        <p id="detail-updated" class="muted small-text"></p>
+      </div>
+
+      <div id="detail-duplicate-box" class="info-box warning hidden"></div>
+
+      <div id="detail-fields" class="card stack-sm"></div>
+
+      <div class="danger-zone-inline">
+        <button id="detail-delete-btn" type="button" class="btn btn-danger-outline btn-full">
+          Elimina voce
+        </button>
+      </div>
+    </main>
+  </section>
+
+  <!-- 6. SCHERMATA AGGIUNGI / MODIFICA VOCE -->
+  <section id="view-editor" class="view hidden">
+    <header class="sticky-header sub-header">
+      <button id="editor-cancel" type="button" class="btn-text">Annulla</button>
+      <h2 id="editor-heading" class="sub-title">Nuova voce</h2>
+      <button id="editor-save-top" type="button" class="btn btn-primary btn-compact">Salva</button>
+    </header>
+
+    <main class="main-content">
+      <form id="editor-form" class="card stack" autocomplete="off">
+        <label class="field">
+          <span>Titolo / Servizio *</span>
+          <input id="entry-title" type="text" required placeholder="es. Email personale, Banca, Wi-Fi casa" />
+        </label>
+
+        <div class="field">
+          <span>Categoria</span>
+          <div class="input-row">
+            <select id="entry-category"></select>
+            <button id="btn-quick-add-cat" type="button" class="btn btn-secondary btn-compact">+ Categoria</button>
+          </div>
+          <div id="quick-cat-row" class="input-row hidden">
+            <input id="quick-cat-input" type="text" placeholder="Nome nuova categoria" />
+            <button id="quick-cat-confirm" type="button" class="btn btn-primary btn-compact">Aggiungi</button>
+          </div>
+        </div>
+
+        <label class="checkbox-row">
+          <input id="entry-favorite" type="checkbox" />
+          <span>Segna come Preferito (in cima alla lista)</span>
+        </label>
+
+        <label class="field">
+          <span>Username / Email</span>
+          <input
+            id="entry-username"
+            type="text"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+            placeholder="nome@esempio.it"
+          />
+        </label>
+
+        <label class="field">
+          <span>Password</span>
+          <div class="input-row">
+            <input
+              id="entry-password"
+              type="password"
+              autocomplete="new-password"
+              autocorrect="off"
+              autocapitalize="off"
+              spellcheck="false"
+              placeholder="Inserisci la tua password"
+            />
+            <button type="button" class="btn-icon toggle-vis" data-target="entry-password" aria-label="Mostra o nascondi password">👁</button>
+          </div>
+        </label>
+
+        <label class="field">
+          <span>URL (facoltativo)</span>
+          <input
+            id="entry-url"
+            type="url"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+            placeholder="https://..."
+          />
+        </label>
+
+        <label class="field">
+          <span>Note</span>
+          <textarea id="entry-notes" rows="3" placeholder="Annotazioni libere, dettagli account…"></textarea>
+        </label>
+
+        <!-- Sezione campi personalizzati dinamici -->
+        <div class="custom-fields-section">
+          <div class="section-row">
+            <strong>Campi personalizzati</strong>
+            <button id="btn-add-custom-field" type="button" class="btn btn-secondary btn-compact">
+              + Aggiungi campo
+            </button>
+          </div>
+          <p class="muted small-text">Aggiungi tutti i campi extra che vuoi (es. PIN, Codice cliente, Domanda di sicurezza).</p>
+          <div id="custom-fields-list" class="stack-sm"></div>
+        </div>
+
+        <p id="editor-error" class="error-text hidden" role="alert"></p>
+
+        <button type="submit" class="btn btn-primary btn-full">Salva voce</button>
+      </form>
+    </main>
+  </section>
+
+  <!-- 7. SCHERMATA IMPOSTAZIONI E BACKUP -->
+  <section id="view-settings" class="view hidden">
+    <header class="sticky-header sub-header">
+      <button id="settings-back" type="button" class="btn-text">← Indietro</button>
+      <h2 class="sub-title">Impostazioni &amp; Backup</h2>
+      <span class="version-pill app-version">v1.0.0</span>
+    </header>
+
+    <main class="main-content stack">
+      <!-- Backup cifrato -->
+      <section class="card stack-sm">
+        <h3>Backup cifrato (.vault.json)</h3>
+        <p id="settings-backup-status" class="muted small-text"></p>
+        <div class="button-grid">
+          <button id="btn-export-backup" type="button" class="btn btn-primary btn-full">
+            Esporta backup cifrato
+          </button>
+          <button id="btn-import-backup" type="button" class="btn btn-secondary btn-full">
+            Importa backup (Unisci / Sostituisci)
+          </button>
+        </div>
+        <p class="muted small-text">
+          Il file esportato è completamente cifrato con la tua Master Password: puoi conservarlo su iCloud Drive, Synology Drive o PC e importarlo su qualsiasi altro dispositivo.
+        </p>
+      </section>
+
+      <!-- Preferenze auto-lock, tentativi e promemoria -->
+      <section class="card stack-sm">
+        <h3>Sicurezza e blocco automatico</h3>
+        <form id="settings-form" class="stack-sm">
+          <label class="field">
+            <span>Blocco dopo uscita dall'app (secondi — 0 = immediato)</span>
+            <input id="set-bg-lock" type="number" min="0" max="600" required />
+          </label>
+
+          <label class="field">
+            <span>Blocco per inattività (minuti)</span>
+            <input id="set-inactivity-lock" type="number" min="1" max="60" required />
+          </label>
+
+          <label class="field">
+            <span>Errori consecutivi prima del ritardo progressivo</span>
+            <input id="set-failed-threshold" type="number" min="1" max="10" required />
+          </label>
+
+          <label class="field">
+            <span>Ritardo base in secondi (raddoppia a ogni blocco di errori)</span>
+            <input id="set-base-delay" type="number" min="1" max="120" required />
+          </label>
+
+          <label class="field">
+            <span>Promemoria backup periodico (ogni quanti giorni)</span>
+            <input id="set-reminder-days" type="number" min="1" max="365" required />
+          </label>
+
+          <button type="submit" class="btn btn-primary btn-full">Salva preferenze</button>
+        </form>
+      </section>
+
+      <!-- Gestione Categorie -->
+      <section class="card stack-sm">
+        <h3>Categorie</h3>
+        <div class="input-row">
+          <input id="new-category-input" type="text" placeholder="Nuova categoria…" />
+          <button id="btn-add-category" type="button" class="btn btn-secondary btn-compact">Aggiungi</button>
+        </div>
+        <div id="settings-categories-list" class="cat-manage-list"></div>
+      </section>
+
+      <!-- Cambio Master Password -->
+      <section class="card stack-sm">
+        <h3>Cambia Master Password</h3>
+        <form id="change-mp-form" class="stack-sm" autocomplete="off">
+          <label class="field">
+            <span>Master Password attuale</span>
+            <input id="mp-current" type="password" required autocomplete="current-password" />
+          </label>
+          <label class="field">
+            <span>Nuova Master Password (minimo 8 caratteri)</span>
+            <input id="mp-new" type="password" required minlength="8" autocomplete="new-password" />
+          </label>
+          <label class="field">
+            <span>Conferma nuova Master Password</span>
+            <input id="mp-confirm" type="password" required minlength="8" autocomplete="new-password" />
+          </label>
+          <p id="mp-error" class="error-text hidden" role="alert"></p>
+          <button id="mp-submit" type="submit" class="btn btn-secondary btn-full">Aggiorna Master Password</button>
+        </form>
+      </section>
+
+      <!-- Nota Face ID -->
+      <section class="card stack-sm">
+        <h3>Sblocco con Face ID (futuro)</h3>
+        <p class="muted small-text">
+          L'archivio usa già la struttura <strong>KEK + DEK (keySlots)</strong> predisposta per aggiungere in futuro lo sblocco con Face ID (WebAuthn PRF) senza dover ricreare il vault.
+        </p>
+      </section>
+
+      <!-- Zona pericolosa -->
+      <section class="card stack-sm danger-card">
+        <h3>Zona pericolosa</h3>
+        <p class="muted small-text">
+          Elimina definitivamente il vault salvato in locale su questo dispositivo. Assicurati di avere prima un backup esportato.
+        </p>
+        <button id="btn-wipe-vault" type="button" class="btn btn-danger btn-full">
+          Elimina vault da questo dispositivo
+        </button>
+      </section>
+
+      <p class="version-footnote">
+        PW Vault <span class="app-version">v1.0.0</span> · PBKDF2-SHA256 (600.000) + AES-256-GCM
+      </p>
+    </main>
+  </section>
+
+  <!-- Input file nascosto per import backup -->
+  <input id="import-file-input" type="file" accept=".json,.vault.json,application/json" class="hidden" />
+
+  <!-- Modale generica (Importazione backup / Conferme) -->
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-card">
+      <h3 id="modal-title"></h3>
+      <div id="modal-body" class="stack-sm"></div>
+      <div id="modal-actions" class="modal-actions"></div>
+    </div>
+  </div>
+
+  <!-- Toast feedback rapido -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,557 @@
+/**
+ * PW Vault — Modulo crittografico puro (Web Crypto API, zero dipendenze esterne).
+ *
+ * Architettura:
+ * - KDF: PBKDF2-HMAC-SHA256 (600.000 iterazioni di default, salt casuale 16 byte) -> KEK (AES-256-GCM)
+ * - Key wrapping: la KEK cifra una DEK casuale a 256 bit (AES-256-GCM + AAD) dentro `keySlots`
+ *   (struttura predisposta per aggiungere in futuro un secondo slot, es. Face ID / WebAuthn PRF).
+ * - Payload: i dati del vault (JSON) sono cifrati con la DEK (AES-256-GCM + AAD + IV casuale 12 byte
+ *   rigenerato a ogni salvataggio).
+ * - Sessione: la DEK restituita in RAM ha `extractable: false`.
+ */
+
+export const VAULT_APP_ID = 'pw-vault';
+export const VAULT_FORMAT_VERSION = 1;
+export const VAULT_SCHEMA_VERSION = 1;
+export const DEFAULT_PBKDF2_ITERATIONS = 600000;
+export const MIN_PBKDF2_ITERATIONS = 100000;
+
+export const DEFAULT_CATEGORIES = [
+  'Email',
+  'Banche',
+  'Lavoro',
+  'Social',
+  'Acquisti',
+  'Dispositivi & Wi-Fi',
+  'Altro',
+];
+
+const SALT_BYTE_LENGTH = 16;
+const IV_BYTE_LENGTH = 12;
+
+const textEncoder = new TextEncoder();
+const textDecoder = new TextDecoder();
+
+const AAD_DEK_WRAP = textEncoder.encode(`${VAULT_APP_ID}:v${VAULT_FORMAT_VERSION}:dek`);
+const AAD_PAYLOAD = textEncoder.encode(`${VAULT_APP_ID}:v${VAULT_FORMAT_VERSION}:payload`);
+
+export class VaultCryptoError extends Error {
+  /**
+   * @param {string} message
+   * @param {'INVALID_PASSWORD' | 'INVALID_FORMAT' | 'UNSUPPORTED_VERSION' | 'CORRUPTED_DATA'} code
+   */
+  constructor(message, code) {
+    super(message);
+    this.name = 'VaultCryptoError';
+    this.code = code;
+  }
+}
+
+function getCrypto() {
+  if (!globalThis.crypto || !globalThis.crypto.subtle) {
+    throw new Error('Web Crypto API non disponibile (richiede contesto sicuro HTTPS o localhost).');
+  }
+  return globalThis.crypto;
+}
+
+export function generateId() {
+  const cryptoApi = getCrypto();
+  if (typeof cryptoApi.randomUUID === 'function') {
+    return cryptoApi.randomUUID();
+  }
+  const bytes = cryptoApi.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export function bytesToBase64(bytes) {
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode.apply(null, chunk);
+  }
+  return btoa(binary);
+}
+
+export function base64ToBytes(base64) {
+  if (typeof base64 !== 'string' || base64.length === 0) {
+    throw new VaultCryptoError('Dati Base64 mancanti o non validi.', 'INVALID_FORMAT');
+  }
+  try {
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  } catch {
+    throw new VaultCryptoError('Codifica Base64 non valida.', 'INVALID_FORMAT');
+  }
+}
+
+function randomBytes(length) {
+  return getCrypto().getRandomValues(new Uint8Array(length));
+}
+
+async function deriveKekFromPassword(masterPassword, saltBytes, iterations) {
+  const cryptoApi = getCrypto();
+  const passwordBytes = textEncoder.encode(masterPassword);
+  const baseKey = await cryptoApi.subtle.importKey(
+    'raw',
+    passwordBytes,
+    { name: 'PBKDF2' },
+    false,
+    ['deriveKey']
+  );
+
+  // Azzeriamo best-effort il buffer temporaneo dei byte della password
+  passwordBytes.fill(0);
+
+  return cryptoApi.subtle.deriveKey(
+    {
+      name: 'PBKDF2',
+      salt: saltBytes,
+      iterations,
+      hash: 'SHA-256',
+    },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['wrapKey', 'unwrapKey']
+  );
+}
+
+export function createEmptyVaultData() {
+  return {
+    schemaVersion: VAULT_SCHEMA_VERSION,
+    categories: [...DEFAULT_CATEGORIES],
+    entries: [],
+  };
+}
+
+export function normalizeEntry(raw) {
+  const now = new Date().toISOString();
+  const customFields = Array.isArray(raw?.customFields)
+    ? raw.customFields
+        .filter((f) => f && typeof f === 'object')
+        .map((f) => ({
+          id: typeof f.id === 'string' && f.id.trim() ? f.id : generateId(),
+          label: String(f.label ?? '').trim(),
+          value: String(f.value ?? ''),
+          secret: Boolean(f.secret),
+        }))
+        .filter((f) => f.label.length > 0 || f.value.length > 0)
+    : [];
+
+  return {
+    id: typeof raw?.id === 'string' && raw.id.trim() ? raw.id : generateId(),
+    title: String(raw?.title ?? '').trim(),
+    category: String(raw?.category ?? 'Altro').trim() || 'Altro',
+    username: String(raw?.username ?? ''),
+    password: String(raw?.password ?? ''),
+    url: String(raw?.url ?? '').trim(),
+    notes: String(raw?.notes ?? ''),
+    favorite: Boolean(raw?.favorite),
+    customFields,
+    createdAt: typeof raw?.createdAt === 'string' && raw.createdAt ? raw.createdAt : now,
+    updatedAt: typeof raw?.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : now,
+  };
+}
+
+export function normalizeVaultData(raw) {
+  if (!raw || typeof raw !== 'object') {
+    return createEmptyVaultData();
+  }
+
+  const categorySet = new Set();
+  const sourceCategories =
+    Array.isArray(raw.categories) && raw.categories.length > 0
+      ? raw.categories
+      : DEFAULT_CATEGORIES;
+
+  for (const cat of sourceCategories) {
+    const clean = String(cat ?? '').trim();
+    if (clean) categorySet.add(clean);
+  }
+  if (!categorySet.has('Altro')) {
+    categorySet.add('Altro');
+  }
+
+  const entries = Array.isArray(raw.entries) ? raw.entries.map(normalizeEntry) : [];
+  for (const entry of entries) {
+    if (entry.category && !categorySet.has(entry.category)) {
+      categorySet.add(entry.category);
+    }
+  }
+
+  return {
+    schemaVersion: VAULT_SCHEMA_VERSION,
+    categories: Array.from(categorySet),
+    entries,
+  };
+}
+
+export function validateEnvelopeStructure(envelope) {
+  if (!envelope || typeof envelope !== 'object') {
+    throw new VaultCryptoError('Il file non contiene un oggetto vault valido.', 'INVALID_FORMAT');
+  }
+  if (envelope.app !== VAULT_APP_ID) {
+    throw new VaultCryptoError('Questo file non appartiene a PW Vault.', 'INVALID_FORMAT');
+  }
+  if (envelope.formatVersion !== VAULT_FORMAT_VERSION) {
+    throw new VaultCryptoError(
+      `Versione formato non supportata: ${String(envelope.formatVersion)}.`,
+      'UNSUPPORTED_VERSION'
+    );
+  }
+
+  const { kdf, keySlots, cipher } = envelope;
+  if (
+    !kdf ||
+    kdf.algorithm !== 'PBKDF2' ||
+    kdf.hash !== 'SHA-256' ||
+    typeof kdf.iterations !== 'number' ||
+    !Number.isInteger(kdf.iterations) ||
+    kdf.iterations < MIN_PBKDF2_ITERATIONS ||
+    typeof kdf.salt !== 'string'
+  ) {
+    throw new VaultCryptoError('Parametri KDF mancanti o non validi.', 'INVALID_FORMAT');
+  }
+
+  if (!Array.isArray(keySlots) || keySlots.length === 0) {
+    throw new VaultCryptoError('Nessuno slot chiave presente nel vault.', 'INVALID_FORMAT');
+  }
+
+  const passwordSlot = keySlots.find((s) => s && s.type === 'pbkdf2-aes-gcm');
+  if (!passwordSlot || typeof passwordSlot.iv !== 'string' || typeof passwordSlot.wrappedDek !== 'string') {
+    throw new VaultCryptoError('Slot Master Password mancante o non valido.', 'INVALID_FORMAT');
+  }
+
+  if (
+    !cipher ||
+    cipher.algorithm !== 'AES-256-GCM' ||
+    typeof cipher.iv !== 'string' ||
+    typeof cipher.ciphertext !== 'string'
+  ) {
+    throw new VaultCryptoError('Blocco cifrato mancante o non valido.', 'INVALID_FORMAT');
+  }
+
+  return passwordSlot;
+}
+
+/**
+ * Crea un nuovo vault cifrato (nuovo salt, nuova DEK, nuova KEK, nuovi IV).
+ * Restituisce l'envelope salvabile su disco/backup e la DEK non estraibile in RAM.
+ */
+export async function createEncryptedVault(masterPassword, vaultData = createEmptyVaultData(), options = {}) {
+  if (typeof masterPassword !== 'string' || masterPassword.length === 0) {
+    throw new VaultCryptoError('La Master Password non può essere vuota.', 'INVALID_PASSWORD');
+  }
+
+  const cryptoApi = getCrypto();
+  const iterations =
+    typeof options.iterations === 'number' && options.iterations >= MIN_PBKDF2_ITERATIONS
+      ? options.iterations
+      : DEFAULT_PBKDF2_ITERATIONS;
+
+  const saltBytes = randomBytes(SALT_BYTE_LENGTH);
+  const wrapIv = randomBytes(IV_BYTE_LENGTH);
+  const payloadIv = randomBytes(IV_BYTE_LENGTH);
+
+  const kek = await deriveKekFromPassword(masterPassword, saltBytes, iterations);
+
+  // Generiamo DEK estraibile solo per il tempo necessario al wrapping
+  const tempDek = await cryptoApi.subtle.generateKey(
+    { name: 'AES-GCM', length: 256 },
+    true,
+    ['encrypt', 'decrypt']
+  );
+
+  const wrappedDekBuffer = await cryptoApi.subtle.wrapKey('raw', tempDek, kek, {
+    name: 'AES-GCM',
+    iv: wrapIv,
+    additionalData: AAD_DEK_WRAP,
+  });
+
+  // Otteniamo subito una DEK di sessione con extractable: false per la RAM
+  const sessionDek = await cryptoApi.subtle.unwrapKey(
+    'raw',
+    wrappedDekBuffer,
+    kek,
+    {
+      name: 'AES-GCM',
+      iv: wrapIv,
+      additionalData: AAD_DEK_WRAP,
+    },
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt']
+  );
+
+  const normalized = normalizeVaultData(vaultData);
+  const plaintextBytes = textEncoder.encode(JSON.stringify(normalized));
+  const ciphertextBuffer = await cryptoApi.subtle.encrypt(
+    {
+      name: 'AES-GCM',
+      iv: payloadIv,
+      additionalData: AAD_PAYLOAD,
+    },
+    sessionDek,
+    plaintextBytes
+  );
+  plaintextBytes.fill(0);
+
+  const envelope = {
+    app: VAULT_APP_ID,
+    formatVersion: VAULT_FORMAT_VERSION,
+    kdf: {
+      algorithm: 'PBKDF2',
+      hash: 'SHA-256',
+      iterations,
+      salt: bytesToBase64(saltBytes),
+    },
+    keySlots: [
+      {
+        id: 'master-password',
+        type: 'pbkdf2-aes-gcm',
+        iv: bytesToBase64(wrapIv),
+        wrappedDek: bytesToBase64(new Uint8Array(wrappedDekBuffer)),
+      },
+    ],
+    cipher: {
+      algorithm: 'AES-256-GCM',
+      iv: bytesToBase64(payloadIv),
+      ciphertext: bytesToBase64(new Uint8Array(ciphertextBuffer)),
+    },
+    updatedAt: new Date().toISOString(),
+  };
+
+  return { envelope, dekKey: sessionDek, data: normalized };
+}
+
+/**
+ * Sblocca un vault cifrato verificando la Master Password tramite AES-GCM unwrapKey.
+ */
+export async function unlockVault(envelope, masterPassword) {
+  if (typeof masterPassword !== 'string' || masterPassword.length === 0) {
+    throw new VaultCryptoError('Inserisci la Master Password.', 'INVALID_PASSWORD');
+  }
+
+  const passwordSlot = validateEnvelopeStructure(envelope);
+  const cryptoApi = getCrypto();
+
+  const saltBytes = base64ToBytes(envelope.kdf.salt);
+  const wrapIv = base64ToBytes(passwordSlot.iv);
+  const wrappedDekBytes = base64ToBytes(passwordSlot.wrappedDek);
+  const payloadIv = base64ToBytes(envelope.cipher.iv);
+  const ciphertextBytes = base64ToBytes(envelope.cipher.ciphertext);
+
+  const kek = await deriveKekFromPassword(masterPassword, saltBytes, envelope.kdf.iterations);
+
+  let dekKey;
+  try {
+    dekKey = await cryptoApi.subtle.unwrapKey(
+      'raw',
+      wrappedDekBytes,
+      kek,
+      {
+        name: 'AES-GCM',
+        iv: wrapIv,
+        additionalData: AAD_DEK_WRAP,
+      },
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt']
+    );
+  } catch {
+    throw new VaultCryptoError('Master Password non valida.', 'INVALID_PASSWORD');
+  }
+
+  let plaintextBuffer;
+  try {
+    plaintextBuffer = await cryptoApi.subtle.decrypt(
+      {
+        name: 'AES-GCM',
+        iv: payloadIv,
+        additionalData: AAD_PAYLOAD,
+      },
+      dekKey,
+      ciphertextBytes
+    );
+  } catch {
+    throw new VaultCryptoError(
+      'Il contenuto del vault risulta corrotto o manomesso.',
+      'CORRUPTED_DATA'
+    );
+  }
+
+  const plaintextBytes = new Uint8Array(plaintextBuffer);
+  let parsed;
+  try {
+    parsed = JSON.parse(textDecoder.decode(plaintextBytes));
+  } catch {
+    throw new VaultCryptoError('I dati decifrati non sono un JSON valido.', 'CORRUPTED_DATA');
+  } finally {
+    plaintextBytes.fill(0);
+  }
+
+  return {
+    data: normalizeVaultData(parsed),
+    dekKey,
+  };
+}
+
+/**
+ * Ri-cifra i dati aggiornati del vault con la DEK di sessione e un NUOVO IV casuale.
+ */
+export async function encryptVaultPayload(currentEnvelope, dekKey, vaultData) {
+  validateEnvelopeStructure(currentEnvelope);
+  const cryptoApi = getCrypto();
+
+  const normalized = normalizeVaultData(vaultData);
+  const payloadIv = randomBytes(IV_BYTE_LENGTH);
+  const plaintextBytes = textEncoder.encode(JSON.stringify(normalized));
+
+  const ciphertextBuffer = await cryptoApi.subtle.encrypt(
+    {
+      name: 'AES-GCM',
+      iv: payloadIv,
+      additionalData: AAD_PAYLOAD,
+    },
+    dekKey,
+    plaintextBytes
+  );
+  plaintextBytes.fill(0);
+
+  return {
+    ...currentEnvelope,
+    cipher: {
+      algorithm: 'AES-256-GCM',
+      iv: bytesToBase64(payloadIv),
+      ciphertext: bytesToBase64(new Uint8Array(ciphertextBuffer)),
+    },
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Cambia la Master Password: verifica quella attuale, poi ruota salt, KEK, DEK e IV.
+ */
+export async function changeMasterPassword(envelope, currentPassword, newPassword, options = {}) {
+  const { data } = await unlockVault(envelope, currentPassword);
+  return createEncryptedVault(newPassword, data, options);
+}
+
+/**
+ * Serializza l'envelope cifrato in formato JSON leggibile per il file `.vault.json`.
+ */
+export function serializeEnvelope(envelope) {
+  validateEnvelopeStructure(envelope);
+  return JSON.stringify(envelope, null, 2);
+}
+
+/**
+ * Analizza e valida il testo di un file `.vault.json`.
+ */
+export function parseAndValidateEnvelope(jsonText) {
+  if (typeof jsonText !== 'string' || !jsonText.trim()) {
+    throw new VaultCryptoError('Il file selezionato è vuoto.', 'INVALID_FORMAT');
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    throw new VaultCryptoError('Il file selezionato non è un JSON valido.', 'INVALID_FORMAT');
+  }
+  validateEnvelopeStructure(parsed);
+  return parsed;
+}
+
+/**
+ * Unisce (Merge) un vault importato in quello corrente:
+ * - Le voci presenti solo nel backup vengono aggiunte.
+ * - Per le voci con lo stesso `id`, vince quella con `updatedAt` più recente.
+ * - Le categorie vengono unite senza duplicati.
+ */
+export function mergeVaultData(currentData, importedData) {
+  const base = normalizeVaultData(currentData);
+  const incoming = normalizeVaultData(importedData);
+
+  const categorySet = new Set(base.categories);
+  let categoriesAdded = 0;
+  for (const cat of incoming.categories) {
+    if (!categorySet.has(cat)) {
+      categorySet.add(cat);
+      categoriesAdded += 1;
+    }
+  }
+
+  const entryMap = new Map();
+  for (const entry of base.entries) {
+    entryMap.set(entry.id, entry);
+  }
+
+  let added = 0;
+  let updated = 0;
+  let unchanged = 0;
+
+  for (const incEntry of incoming.entries) {
+    const existing = entryMap.get(incEntry.id);
+    if (!existing) {
+      entryMap.set(incEntry.id, incEntry);
+      added += 1;
+    } else {
+      const existingTime = Date.parse(existing.updatedAt) || 0;
+      const incomingTime = Date.parse(incEntry.updatedAt) || 0;
+      if (incomingTime > existingTime) {
+        entryMap.set(incEntry.id, incEntry);
+        updated += 1;
+      } else {
+        unchanged += 1;
+      }
+    }
+  }
+
+  const merged = normalizeVaultData({
+    schemaVersion: VAULT_SCHEMA_VERSION,
+    categories: Array.from(categorySet),
+    entries: Array.from(entryMap.values()),
+  });
+
+  return {
+    data: merged,
+    stats: {
+      added,
+      updated,
+      unchanged,
+      categoriesAdded,
+    },
+  };
+}
+
+/**
+ * Individua le password non vuote riutilizzate in 2 o più voci.
+ * Restituisce una Map: password -> array di entry che la condividono.
+ */
+export function findDuplicatePasswords(entries) {
+  const byPassword = new Map();
+  for (const entry of entries) {
+    if (!entry || typeof entry.password !== 'string' || entry.password.length === 0) {
+      continue;
+    }
+    const list = byPassword.get(entry.password) || [];
+    list.push(entry);
+    byPassword.set(entry.password, list);
+  }
+
+  const duplicates = new Map();
+  for (const [pwd, list] of byPassword.entries()) {
+    if (list.length > 1) {
+      duplicates.set(pwd, list);
+    }
+  }
+  return duplicates;
+}

@@ -12,6 +12,18 @@ Raccolta personale di **Progressive Web App (PWA)** progettate per iPhone (iOS) 
 ```text
 My-PWA/
 ├── apps/                     # Una cartella indipendente per ogni singola PWA
+│   ├── password-vault/       # PW Vault — gestore password personale cifrato (AES-256-GCM)
+│   │   ├── index.html        # Interfaccia iPhone-first + CSP restrittiva
+│   │   ├── styles.css        # Stili light/dark automatico, safe area iOS e header sticky
+│   │   ├── app.js            # Logica applicativa, auto-lock, Trova, categorie, backup
+│   │   ├── crypto.js         # Motore crittografico puro (PBKDF2-SHA256 + AES-256-GCM + KEK/DEK)
+│   │   ├── storage.js        # Persistenza cifrata su IndexedDB e stato backup/lockout
+│   │   ├── manifest.json     # Configurazione PWA (PW Vault, standalone, icone)
+│   │   ├── sw.js             # Service Worker 100% offline (pw-vault-v1.0.0)
+│   │   ├── icon.svg          # Icona vettoriale
+│   │   ├── icon-180.png      # Icona Apple Touch 180x180 per schermata Home iOS
+│   │   ├── icon-512.png      # Icona PWA 512x512
+│   │   └── tests/            # Suite di test automatici del motore crittografico (Node.js)
 │   └── test-pwa/             # PWA di prova per testare GitHub Pages, offline e salvataggio locale
 │       ├── index.html        # Interfaccia e logica della PWA di test
 │       ├── manifest.json     # Configurazione PWA (nome, icona, schermo intero)
@@ -31,6 +43,7 @@ My-PWA/
 
 | App | Cartella | Link diretto (HTTPS) | Stato | Descrizione |
 | :--- | :--- | :--- | :--- | :--- |
+| **PW Vault** | `apps/password-vault/` | `https://andek3vin.github.io/My-PWA/apps/password-vault/` | Attiva (`v1.0.0`) | Gestore password personale cifrato in locale (`PBKDF2` + `AES-256-GCM`, `KEK/DEK`), con categorie, campi personalizzati, ricerca, controllo duplicati e backup `.vault.json` cifrato (Unisci/Sostituisci). |
 | **Test PWA** | `apps/test-pwa/` | `https://andek3vin.github.io/My-PWA/apps/test-pwa/` | Attiva (test) | App di prova per verificare pubblicazione HTTPS, installazione in Home e storage locale offline. |
 
 *(Le prossime app — come la gestione password e la dieta — verranno aggiunte ognuna in una propria sottocartella dentro `apps/`.)*
@@ -61,7 +74,4 @@ Per tutti i dettagli su versioni, URL e rimozione, vedi `DOWNLOADS_LOG.md`.
 1. **Ordine e pulizia:** struttura ordinata, codice pulito e ben indentato.
 2. **README sempre aggiornato:** ogni nuova cartella o PWA va documentata qui e collegata in `index.html`.
 3. **Isolamento per app:** ogni PWA vive in una propria sottocartella indipendente sotto `apps/<nome-app>/` e viene sviluppata in una chat dedicata.
-4. **Privacy al 100% e backup:** nessun dato personale nel repository; export/import backup obbligatorio in ogni app.
-5. **Standard iPhone-first e offline:** safe area iOS, tema chiaro/scuro, versionamento visibile + aggiornamento `sw.js`, zero dipendenze esterne a runtime.
-
-*(Le istruzioni dettagliate per l'assistente AI sono salvate in locale nel file `AGENTS.md`, escluso da Git.)*
+4. **Privacy al 100% e backup:** nessun dato personale nel r
