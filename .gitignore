@@ -1,6 +1,9 @@
 # Strumenti portatili locali (non caricare mai su GitHub)
 _installed_tools/
 
+# Regole locali dell'assistente AI (restano solo sul PC / SynologyDrive)
+AGENTS.md
+
 # Dipendenze Node.js e build temporanee
 node_modules/
 .cache/

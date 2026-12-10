@@ -19,7 +19,7 @@ My-PWA/
 │       └── sw.js             # Service Worker per la cache e il funzionamento offline
 ├── _installed_tools/         # [Solo locale, esclusa da Git] MinGit e Node.js portatili
 ├── index.html                # Pagina indice principale con i link a tutte le PWA
-├── AGENTS.md                 # Regole permanenti valide per tutte le chat di questo progetto
+├── AGENTS.md                 # [Solo locale, escluso da Git] Regole permanenti delle chat AI
 ├── .gitignore                # File e cartelle esclusi da GitHub (es. _installed_tools/)
 ├── DOWNLOADS_LOG.md          # Registro degli strumenti esterni scaricati in locale
 └── README.md                 # Questa documentazione (sempre aggiornata)
@@ -58,10 +58,10 @@ Per tutti i dettagli su versioni, URL e rimozione, vedi `DOWNLOADS_LOG.md`.
 
 ## Regole del progetto
 
-Tutte le regole operative, di privacy, stile e standard PWA (caricate automaticamente in ogni chat di questo workspace) sono raccolte nel file **`AGENTS.md`**. In sintesi:
-
 1. **Ordine e pulizia:** struttura ordinata, codice pulito e ben indentato.
 2. **README sempre aggiornato:** ogni nuova cartella o PWA va documentata qui e collegata in `index.html`.
 3. **Isolamento per app:** ogni PWA vive in una propria sottocartella indipendente sotto `apps/<nome-app>/` e viene sviluppata in una chat dedicata.
 4. **Privacy al 100% e backup:** nessun dato personale nel repository; export/import backup obbligatorio in ogni app.
 5. **Standard iPhone-first e offline:** safe area iOS, tema chiaro/scuro, versionamento visibile + aggiornamento `sw.js`, zero dipendenze esterne a runtime.
+
+*(Le istruzioni dettagliate per l'assistente AI sono salvate in locale nel file `AGENTS.md`, escluso da Git.)*
