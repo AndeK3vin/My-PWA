@@ -183,7 +183,13 @@ test('mergeVaultData unisce voci per id e mantiene la più recente', () => {
   };
 
   const { data, stats } = mergeVaultData(current, imported);
-  assert.deepEqual(stats, { added: 1, updated: 1, unchanged: 1, categoriesAdded: 1 });
+  assert.deepEqual(stats, {
+    added: 1,
+    updated: 1,
+    unchanged: 1,
+    categoriesAdded: 1,
+    settingsApplied: false,
+  });
   assert.equal(data.entries.length, 3);
   assert.equal(data.categories.includes('Casa'), true);
 
@@ -196,6 +202,7 @@ test('mergeVaultData unisce voci per id e mantiene la più recente', () => {
 import {
   calculateLockoutDelaySeconds,
   evaluateBackupReminder,
+  buildBackupFileName,
   DEFAULT_SETTINGS,
 } from '../storage.js';
 
@@ -250,4 +257,79 @@ test('promemoria backup rileva modifiche pendenti e scadenza in giorni', () => {
     now
   );
   assert.equal(stale.needed, true);
+});
+
+test('retrocompatibilità v1.0.0: payload senza settings si apre senza perdere dati', async () => {
+  const legacyV1Data = {
+    schemaVersion: 1,
+    categories: ['Email', 'Altro'],
+    entries: [
+      {
+        id: 'legacy-1',
+        title: 'Vecchio Account',
+        category: 'Email',
+        username: 'legacy@test.local',
+        password: 'OldPassword123',
+        url: '',
+        notes: 'Creato in v1.0.0',
+        favorite: true,
+        customFields: [],
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ],
+  };
+
+  const { envelope } = await createEncryptedVault('LegacyMaster!1', legacyV1Data, FAST_OPTS);
+  const unlocked = await unlockVault(envelope, 'LegacyMaster!1');
+  assert.equal(unlocked.data.entries.length, 1);
+  assert.equal(unlocked.data.entries[0].title, 'Vecchio Account');
+  assert.equal(unlocked.data.settings, null);
+});
+
+test('clone completo v1.1.0: impostazioni cifrate nel backup e ripristinate al 100%', async () => {
+  const customSettings = {
+    ...DEFAULT_SETTINGS,
+    backgroundLockSeconds: 45,
+    inactivityLockMinutes: 5,
+    failedAttemptsThreshold: 4,
+    baseDelaySeconds: 10,
+    backupReminderDays: 7,
+    backupFilePrefix: 'mio-vault-personale',
+    backupFolderNote: 'SynologyDrive / Sicurezza',
+  };
+  const data = createEmptyVaultData(customSettings);
+  const { envelope } = await createEncryptedVault('CloneMaster!2', data, FAST_OPTS);
+
+  const serialized = serializeEnvelope(envelope);
+  assert.equal(serialized.includes('SynologyDrive'), false, 'Le note cartella devono restare cifrate');
+  assert.equal(serialized.includes('mio-vault-personale'), false);
+
+  const unlocked = await unlockVault(parseAndValidateEnvelope(serialized), 'CloneMaster!2');
+  assert.deepEqual(unlocked.data.settings, customSettings);
+});
+
+test('mergeVaultData rispetta opzione applyImportedSettings', () => {
+  const current = createEmptyVaultData({ ...DEFAULT_SETTINGS, backgroundLockSeconds: 30 });
+  const imported = createEmptyVaultData({ ...DEFAULT_SETTINGS, backgroundLockSeconds: 90 });
+
+  const keepLocal = mergeVaultData(current, imported, { applyImportedSettings: false });
+  assert.equal(keepLocal.stats.settingsApplied, false);
+  assert.equal(keepLocal.data.settings.backgroundLockSeconds, 30);
+
+  const takeImported = mergeVaultData(current, imported, { applyImportedSettings: true });
+  assert.equal(takeImported.stats.settingsApplied, true);
+  assert.equal(takeImported.data.settings.backgroundLockSeconds, 90);
+});
+
+test('buildBackupFileName sanitizza prefisso e aggiunge data YYYY-MM-DD', () => {
+  const date = new Date('2026-12-12T10:00:00.000Z');
+  assert.equal(
+    buildBackupFileName({ backupFilePrefix: 'Mio Vault / Casa!' }, date),
+    'Mio-Vault-Casa-2026-12-12.vault.json'
+  );
+  assert.equal(
+    buildBackupFileName({ backupFilePrefix: '   ' }, date),
+    'pw-vault-backup-2026-12-12.vault.json'
+  );
 });

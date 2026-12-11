@@ -28,9 +28,10 @@ import {
   requestPersistentStorage,
   calculateLockoutDelaySeconds,
   evaluateBackupReminder,
+  buildBackupFileName,
 } from './storage.js';
 
-const APP_VERSION = 'v1.0.0';
+const APP_VERSION = 'v1.1.0';
 const PROTECTED_CATEGORY = 'Altro';
 
 // Stato applicativo (i dati decifrati e la DEK vivono SOLO qui in RAM e vengono azzerati al blocco)
@@ -53,6 +54,9 @@ const state = {
   lockoutIntervalId: null,
   toastTimerId: null,
   pendingImportContext: null, // 'setup' | 'unlocked'
+  swRegistration: null,
+  waitingWorker: null,
+  reloadingForUpdate: false,
 };
 
 // Riferimenti DOM
@@ -202,6 +206,9 @@ function handleVisibilityChange() {
       }
     }
     shield.classList.add('hidden');
+    if (state.swRegistration) {
+      state.swRegistration.update().catch(() => {});
+    }
   }
 }
 
@@ -267,6 +274,7 @@ function updateLockoutUI() {
  * ========================================================= */
 
 async function persistVaultChanges(markModified = true) {
+  state.vaultData.settings = { ...state.settings };
   state.envelope = await encryptVaultPayload(state.envelope, state.dekKey, state.vaultData);
   await saveEncryptedVault(state.envelope);
   if (markModified) {
@@ -293,6 +301,14 @@ function updateBackupIndicators() {
     ? `Ultimo backup esportato: ${formatDateTime(state.backupStatus.lastBackupAt)} · Modifiche non esportate: ${state.backupStatus.pendingChangesCount}`
     : `Nessun backup ancora esportato · Modifiche pendenti: ${state.backupStatus.pendingChangesCount}`;
   $('settings-backup-status').textContent = statusText;
+
+  const folderHint = $('settings-backup-folder-hint');
+  if (state.settings.backupFolderNote) {
+    folderHint.textContent = `Promemoria cartella: ${state.settings.backupFolderNote}`;
+    folderHint.classList.remove('hidden');
+  } else {
+    folderHint.classList.add('hidden');
+  }
 }
 
 /* =========================================================
@@ -818,6 +834,8 @@ function openSettingsView() {
   $('set-failed-threshold').value = state.settings.failedAttemptsThreshold;
   $('set-base-delay').value = state.settings.baseDelaySeconds;
   $('set-reminder-days').value = state.settings.backupReminderDays;
+  $('set-backup-prefix').value = state.settings.backupFilePrefix;
+  $('set-backup-folder-note').value = state.settings.backupFolderNote;
 
   $('mp-current').value = '';
   $('mp-new').value = '';
@@ -892,9 +910,15 @@ function confirmRemoveCategory(categoryName) {
 async function exportBackupFile() {
   if (!state.envelope) return;
 
+  // Garantisce che il file esportato sia sempre un clone completo (voci + categorie + impostazioni aggiornate)
+  if (isUnlocked()) {
+    state.vaultData.settings = { ...state.settings };
+    state.envelope = await encryptVaultPayload(state.envelope, state.dekKey, state.vaultData);
+    await saveEncryptedVault(state.envelope);
+  }
+
   const json = serializeEnvelope(state.envelope);
-  const datePart = new Date().toISOString().slice(0, 10);
-  const fileName = `pw-vault-backup-${datePart}.vault.json`;
+  const fileName = buildBackupFileName(state.settings);
   const blob = new Blob([json], { type: 'application/json' });
 
   // Su iOS / dispositivi con Web Share API per file, apre il foglio nativo "Salva su File / iCloud Drive"
@@ -1011,6 +1035,17 @@ async function handleImportFileSelected(file) {
 
         group.append(optMerge, optReplace);
         body.appendChild(group);
+
+        const settingsOpt = document.createElement('label');
+        settingsOpt.className = 'checkbox-row';
+        const settingsCheck = document.createElement('input');
+        settingsCheck.id = 'modal-import-settings';
+        settingsCheck.type = 'checkbox';
+        settingsCheck.checked = true;
+        const settingsTxt = document.createElement('span');
+        settingsTxt.textContent = 'Applica anche le impostazioni del backup (timer, errori, promemoria)';
+        settingsOpt.append(settingsCheck, settingsTxt);
+        body.appendChild(settingsOpt);
       }
 
       const errEl = document.createElement('p');
@@ -1043,6 +1078,10 @@ async function handleImportFileSelected(file) {
               state.envelope = envelope;
               state.dekKey = unlocked.dekKey;
               state.vaultData = unlocked.data;
+              if (unlocked.data.settings) {
+                state.settings = await saveSettings(unlocked.data.settings);
+              }
+              state.vaultData.settings = { ...state.settings };
               await saveEncryptedVault(state.envelope);
               state.backupStatus = await markBackupExported();
               await resetLockoutState();
@@ -1050,29 +1089,50 @@ async function handleImportFileSelected(file) {
               resetInactivityTimer();
               renderMainView();
               showView('main');
-              showToast(`Vault ripristinato (${state.vaultData.entries.length} voci)`);
+              showToast(
+                unlocked.data.settings
+                  ? `Clone ripristinato (${state.vaultData.entries.length} voci + impostazioni)`
+                  : `Vault ripristinato (${state.vaultData.entries.length} voci)`
+              );
             } else {
               const modeRadio = document.querySelector('input[name="import-mode"]:checked');
               const mode = modeRadio ? modeRadio.value : 'merge';
+              const applySettingsEl = $('modal-import-settings');
+              const applyImportedSettings = applySettingsEl ? applySettingsEl.checked : true;
 
               if (mode === 'replace') {
                 state.vaultData = unlocked.data;
+                if (unlocked.data.settings) {
+                  state.settings = await saveSettings(unlocked.data.settings);
+                }
                 await persistVaultChanges(false);
                 state.backupStatus = await markBackupExported();
                 updateBackupIndicators();
-                closeModal();
-                renderMainView();
-                showView('main');
-                showToast(`Vault sostituito (${state.vaultData.entries.length} voci)`);
-              } else {
-                const result = mergeVaultData(state.vaultData, unlocked.data);
-                state.vaultData = result.data;
-                await persistVaultChanges(true);
+                resetInactivityTimer();
                 closeModal();
                 renderMainView();
                 showView('main');
                 showToast(
-                  `Merge completato: +${result.stats.added} nuove, ${result.stats.updated} aggiornate`
+                  unlocked.data.settings
+                    ? `Vault sostituito (${state.vaultData.entries.length} voci + impostazioni)`
+                    : `Vault sostituito (${state.vaultData.entries.length} voci)`
+                );
+              } else {
+                const result = mergeVaultData(state.vaultData, unlocked.data, {
+                  applyImportedSettings,
+                });
+                state.vaultData = result.data;
+                if (result.stats.settingsApplied && result.data.settings) {
+                  state.settings = await saveSettings(result.data.settings);
+                  resetInactivityTimer();
+                }
+                await persistVaultChanges(true);
+                closeModal();
+                renderMainView();
+                showView('main');
+                const extra = result.stats.settingsApplied ? ' + impostazioni' : '';
+                showToast(
+                  `Merge completato: +${result.stats.added} nuove, ${result.stats.updated} aggiornate${extra}`
                 );
               }
             }
@@ -1159,7 +1219,7 @@ function bindEvents() {
     submitBtn.textContent = 'Creazione cifrata…';
 
     try {
-      const created = await createEncryptedVault(pwd, createEmptyVaultData());
+      const created = await createEncryptedVault(pwd, createEmptyVaultData(state.settings));
       state.envelope = created.envelope;
       state.dekKey = created.dekKey;
       state.vaultData = created.data;
@@ -1203,6 +1263,12 @@ function bindEvents() {
       const unlocked = await unlockVault(state.envelope, pwd);
       state.dekKey = unlocked.dekKey;
       state.vaultData = unlocked.data;
+      if (unlocked.data.settings) {
+        state.settings = await saveSettings(unlocked.data.settings);
+      } else {
+        // Migrazione non distruttiva da v1.0.0: mantiene le impostazioni locali correnti
+        state.vaultData.settings = { ...state.settings };
+      }
       state.lockout = await resetLockoutState();
       $('unlock-password').value = '';
       $('unlock-password').type = 'password';
@@ -1381,10 +1447,15 @@ function bindEvents() {
       failedAttemptsThreshold: $('set-failed-threshold').value,
       baseDelaySeconds: $('set-base-delay').value,
       backupReminderDays: $('set-reminder-days').value,
+      backupFilePrefix: $('set-backup-prefix').value,
+      backupFolderNote: $('set-backup-folder-note').value,
     });
+    if (isUnlocked()) {
+      await persistVaultChanges(true);
+    }
     resetInactivityTimer();
     updateBackupIndicators();
-    showToast('Preferenze salvate');
+    showToast('Preferenze salvate (incluse nel prossimo backup)');
   });
 
   $('new-category-input').addEventListener('keydown', (e) => {
@@ -1501,16 +1572,60 @@ function bindEvents() {
       closeModal();
     }
   });
+
+  // Banner aggiornamento Service Worker
+  $('btn-apply-update').addEventListener('click', () => {
+    if (state.waitingWorker) {
+      $('btn-apply-update').disabled = true;
+      $('btn-apply-update').textContent = 'Aggiornamento…';
+      state.waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+    } else {
+      window.location.reload();
+    }
+  });
+
+  $('btn-dismiss-update').addEventListener('click', () => {
+    $('update-banner').classList.add('hidden');
+  });
 }
 
 /* =========================================================
- * Registrazione Service Worker + Avvio applicazione
+ * Registrazione Service Worker + Banner Aggiornamento + Avvio
  * ========================================================= */
+
+function showUpdateBanner(worker) {
+  state.waitingWorker = worker;
+  $('btn-apply-update').disabled = false;
+  $('btn-apply-update').textContent = 'Aggiorna';
+  $('update-banner').classList.remove('hidden');
+}
 
 async function registerServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
+
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (state.reloadingForUpdate) return;
+    state.reloadingForUpdate = true;
+    window.location.reload();
+  });
+
   try {
-    await navigator.serviceWorker.register('./sw.js', { scope: './' });
+    const reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+    state.swRegistration = reg;
+
+    if (reg.waiting && navigator.serviceWorker.controller) {
+      showUpdateBanner(reg.waiting);
+    }
+
+    reg.addEventListener('updatefound', () => {
+      const installing = reg.installing;
+      if (!installing) return;
+      installing.addEventListener('statechange', () => {
+        if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+          showUpdateBanner(installing);
+        }
+      });
+    });
   } catch {
     // Non bloccante in ambienti locali senza SW
   }

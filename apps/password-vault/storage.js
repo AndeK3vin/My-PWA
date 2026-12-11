@@ -18,6 +18,8 @@ export const DEFAULT_SETTINGS = {
   failedAttemptsThreshold: 3,
   baseDelaySeconds: 5,
   backupReminderDays: 14,
+  backupFilePrefix: 'pw-vault-backup',
+  backupFolderNote: '',
 };
 
 export const DEFAULT_BACKUP_STATUS = {
@@ -97,6 +99,21 @@ function clampInt(value, min, max, fallback) {
   return Math.min(max, Math.max(min, Math.round(num)));
 }
 
+export function sanitizeFilePrefix(raw) {
+  const cleaned = String(raw ?? '')
+    .trim()
+    .replace(/[^a-zA-Z0-9._-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  return cleaned || DEFAULT_SETTINGS.backupFilePrefix;
+}
+
+export function buildBackupFileName(settings = DEFAULT_SETTINGS, date = new Date()) {
+  const prefix = sanitizeFilePrefix(settings?.backupFilePrefix);
+  const datePart = date.toISOString().slice(0, 10);
+  return `${prefix}-${datePart}.vault.json`;
+}
+
 export function sanitizeSettings(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
   return {
@@ -130,6 +147,8 @@ export function sanitizeSettings(raw) {
       365,
       DEFAULT_SETTINGS.backupReminderDays
     ),
+    backupFilePrefix: sanitizeFilePrefix(src.backupFilePrefix),
+    backupFolderNote: String(src.backupFolderNote ?? '').trim().slice(0, 120),
   };
 }
 

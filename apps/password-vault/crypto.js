@@ -12,7 +12,7 @@
 
 export const VAULT_APP_ID = 'pw-vault';
 export const VAULT_FORMAT_VERSION = 1;
-export const VAULT_SCHEMA_VERSION = 1;
+export const VAULT_SCHEMA_VERSION = 2;
 export const DEFAULT_PBKDF2_ITERATIONS = 600000;
 export const MIN_PBKDF2_ITERATIONS = 100000;
 
@@ -124,11 +124,12 @@ async function deriveKekFromPassword(masterPassword, saltBytes, iterations) {
   );
 }
 
-export function createEmptyVaultData() {
+export function createEmptyVaultData(settings = null) {
   return {
     schemaVersion: VAULT_SCHEMA_VERSION,
     categories: [...DEFAULT_CATEGORIES],
     entries: [],
+    settings: settings && typeof settings === 'object' ? { ...settings } : null,
   };
 }
 
@@ -191,6 +192,8 @@ export function normalizeVaultData(raw) {
     schemaVersion: VAULT_SCHEMA_VERSION,
     categories: Array.from(categorySet),
     entries,
+    // Retrocompatibile con schema v1 (dove `settings` non era presente nel payload cifrato)
+    settings: raw.settings && typeof raw.settings === 'object' ? { ...raw.settings } : null,
   };
 }
 
@@ -476,9 +479,10 @@ export function parseAndValidateEnvelope(jsonText) {
  * - Per le voci con lo stesso `id`, vince quella con `updatedAt` più recente.
  * - Le categorie vengono unite senza duplicati.
  */
-export function mergeVaultData(currentData, importedData) {
+export function mergeVaultData(currentData, importedData, options = {}) {
   const base = normalizeVaultData(currentData);
   const incoming = normalizeVaultData(importedData);
+  const applyImportedSettings = Boolean(options.applyImportedSettings);
 
   const categorySet = new Set(base.categories);
   let categoriesAdded = 0;
@@ -515,10 +519,18 @@ export function mergeVaultData(currentData, importedData) {
     }
   }
 
+  const mergedSettings =
+    applyImportedSettings && incoming.settings
+      ? { ...incoming.settings }
+      : base.settings
+        ? { ...base.settings }
+        : null;
+
   const merged = normalizeVaultData({
     schemaVersion: VAULT_SCHEMA_VERSION,
     categories: Array.from(categorySet),
     entries: Array.from(entryMap.values()),
+    settings: mergedSettings,
   });
 
   return {
@@ -528,6 +540,7 @@ export function mergeVaultData(currentData, importedData) {
       updated,
       unchanged,
       categoriesAdded,
+      settingsApplied: Boolean(applyImportedSettings && incoming.settings),
     },
   };
 }

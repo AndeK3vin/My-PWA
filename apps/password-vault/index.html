@@ -28,6 +28,18 @@
     </div>
   </div>
 
+  <!-- Banner aggiornamento disponibile (controllato, sicuro e non distruttivo) -->
+  <div id="update-banner" class="update-banner hidden" role="status" aria-live="polite">
+    <div class="update-banner-text">
+      <strong>Nuova versione disponibile</strong>
+      <span>Aggiorna l'app: i tuoi dati locali restano intatti.</span>
+    </div>
+    <div class="update-banner-actions">
+      <button id="btn-apply-update" type="button" class="btn btn-primary btn-compact">Aggiorna</button>
+      <button id="btn-dismiss-update" type="button" class="btn-icon" aria-label="Chiudi avviso">✕</button>
+    </div>
+  </div>
+
   <!-- 1. SCHERMATA CARICAMENTO -->
   <section id="view-loading" class="view view-center">
     <div class="auth-card">
@@ -100,7 +112,7 @@
         Importa da backup (.vault.json)
       </button>
 
-      <p class="version-footnote">PW Vault <span class="app-version">v1.0.0</span> · 100% locale e offline</p>
+      <p class="version-footnote">PW Vault <span class="app-version">v1.1.0</span> · 100% locale e offline</p>
     </div>
   </section>
 
@@ -137,7 +149,7 @@
         </button>
       </form>
 
-      <p class="version-footnote">PW Vault <span class="app-version">v1.0.0</span> · Cifratura AES-256-GCM</p>
+      <p class="version-footnote">PW Vault <span class="app-version">v1.1.0</span> · Cifratura AES-256-GCM</p>
     </div>
   </section>
 
@@ -147,7 +159,7 @@
       <div class="header-top">
         <div class="brand-group">
           <h1 class="brand-title">PW Vault</h1>
-          <span class="version-pill app-version">v1.0.0</span>
+          <span class="version-pill app-version">v1.1.0</span>
         </div>
 
         <div class="header-actions">
@@ -337,14 +349,15 @@
     <header class="sticky-header sub-header">
       <button id="settings-back" type="button" class="btn-text">← Indietro</button>
       <h2 class="sub-title">Impostazioni &amp; Backup</h2>
-      <span class="version-pill app-version">v1.0.0</span>
+      <span class="version-pill app-version">v1.1.0</span>
     </header>
 
     <main class="main-content stack">
       <!-- Backup cifrato -->
       <section class="card stack-sm">
-        <h3>Backup cifrato (.vault.json)</h3>
+        <h3>Backup cifrato completo (.vault.json)</h3>
         <p id="settings-backup-status" class="muted small-text"></p>
+        <p id="settings-backup-folder-hint" class="backup-folder-hint hidden"></p>
         <div class="button-grid">
           <button id="btn-export-backup" type="button" class="btn btn-primary btn-full">
             Esporta backup cifrato
@@ -353,14 +366,15 @@
             Importa backup (Unisci / Sostituisci)
           </button>
         </div>
-        <p class="muted small-text">
-          Il file esportato è completamente cifrato con la tua Master Password: puoi conservarlo su iCloud Drive, Synology Drive o PC e importarlo su qualsiasi altro dispositivo.
-        </p>
+        <div class="backup-guide">
+          <strong>Come salvarlo e portarlo su altri dispositivi:</strong>
+          su iPhone tocca <em>Esporta backup cifrato</em> → nel menu scegli <em>Salva su File</em> e seleziona la tua cartella (es. <em>iCloud Drive</em> o <em>Synology Drive</em>). Il file cifrato include <strong>password, campi personalizzati, categorie e tutte le impostazioni</strong> per creare un clone identico su qualsiasi altro telefono o PC.
+        </div>
       </section>
 
       <!-- Preferenze auto-lock, tentativi e promemoria -->
       <section class="card stack-sm">
-        <h3>Sicurezza e blocco automatico</h3>
+        <h3>Sicurezza, blocco automatico e backup</h3>
         <form id="settings-form" class="stack-sm">
           <label class="field">
             <span>Blocco dopo uscita dall'app (secondi — 0 = immediato)</span>
@@ -385,6 +399,29 @@
           <label class="field">
             <span>Promemoria backup periodico (ogni quanti giorni)</span>
             <input id="set-reminder-days" type="number" min="1" max="365" required />
+          </label>
+
+          <label class="field">
+            <span>Prefisso nome file di backup</span>
+            <input
+              id="set-backup-prefix"
+              type="text"
+              maxlength="48"
+              autocorrect="off"
+              autocapitalize="off"
+              spellcheck="false"
+              placeholder="pw-vault-backup"
+            />
+          </label>
+
+          <label class="field">
+            <span>Promemoria cartella backup (solo nota visiva per te)</span>
+            <input
+              id="set-backup-folder-note"
+              type="text"
+              maxlength="120"
+              placeholder="es. SynologyDrive / Backup oppure iCloud Drive"
+            />
           </label>
 
           <button type="submit" class="btn btn-primary btn-full">Salva preferenze</button>
@@ -442,7 +479,7 @@
       </section>
 
       <p class="version-footnote">
-        PW Vault <span class="app-version">v1.0.0</span> · PBKDF2-SHA256 (600.000) + AES-256-GCM
+        PW Vault <span class="app-version">v1.1.0</span> · PBKDF2-SHA256 (600.000) + AES-256-GCM
       </p>
     </main>
   </section>
