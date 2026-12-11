@@ -112,7 +112,7 @@
         Importa da backup (.vault.json)
       </button>
 
-      <p class="version-footnote">PW Vault <span class="app-version">v1.1.0</span> · 100% locale e offline</p>
+      <p class="version-footnote">PW Vault <span class="app-version">v1.2.0</span> · 100% locale e offline</p>
     </div>
   </section>
 
@@ -122,6 +122,13 @@
       <div class="app-emblem" aria-hidden="true">🔒</div>
       <h1>PW Vault</h1>
       <p class="muted">Inserisci la Master Password per sbloccare le tue credenziali.</p>
+
+      <div id="faceid-unlock-box" class="faceid-unlock-box hidden">
+        <button id="btn-unlock-faceid" type="button" class="btn btn-primary btn-full">
+          Sblocca con Face ID
+        </button>
+        <div class="divider"><span>oppure con Master Password</span></div>
+      </div>
 
       <form id="unlock-form" class="stack" autocomplete="off">
         <label class="field">
@@ -149,7 +156,7 @@
         </button>
       </form>
 
-      <p class="version-footnote">PW Vault <span class="app-version">v1.1.0</span> · Cifratura AES-256-GCM</p>
+      <p class="version-footnote">PW Vault <span class="app-version">v1.2.0</span> · Cifratura AES-256-GCM</p>
     </div>
   </section>
 
@@ -159,7 +166,7 @@
       <div class="header-top">
         <div class="brand-group">
           <h1 class="brand-title">PW Vault</h1>
-          <span class="version-pill app-version">v1.1.0</span>
+          <span class="version-pill app-version">v1.2.0</span>
         </div>
 
         <div class="header-actions">
@@ -349,7 +356,7 @@
     <header class="sticky-header sub-header">
       <button id="settings-back" type="button" class="btn-text">← Indietro</button>
       <h2 class="sub-title">Impostazioni &amp; Backup</h2>
-      <span class="version-pill app-version">v1.1.0</span>
+      <span class="version-pill app-version">v1.2.0</span>
     </header>
 
     <main class="main-content stack">
@@ -459,11 +466,20 @@
         </form>
       </section>
 
-      <!-- Nota Face ID -->
+      <!-- Sblocco con Face ID -->
       <section class="card stack-sm">
-        <h3>Sblocco con Face ID (futuro)</h3>
+        <h3>Sblocco rapido con Face ID</h3>
+        <p id="faceid-status-text" class="muted small-text"></p>
+        <div class="button-grid">
+          <button id="btn-enable-faceid" type="button" class="btn btn-primary btn-full hidden">
+            Attiva Face ID
+          </button>
+          <button id="btn-disable-faceid" type="button" class="btn btn-danger-outline btn-full hidden">
+            Disattiva Face ID
+          </button>
+        </div>
         <p class="muted small-text">
-          L'archivio usa già la struttura <strong>KEK + DEK (keySlots)</strong> predisposta per aggiungere in futuro lo sblocco con Face ID (WebAuthn PRF) senza dover ricreare il vault.
+          Usa una Passkey locale protetta dal chip del dispositivo (WebAuthn PRF) per sbloccare la cassaforte senza salvare chiavi in chiaro. La <strong>Master Password</strong> resta sempre attiva per emergenze, backup e altri dispositivi.
         </p>
       </section>
 
@@ -479,7 +495,7 @@
       </section>
 
       <p class="version-footnote">
-        PW Vault <span class="app-version">v1.1.0</span> · PBKDF2-SHA256 (600.000) + AES-256-GCM
+        PW Vault <span class="app-version">v1.2.0</span> · PBKDF2-SHA256 (600.000) + AES-256-GCM
       </p>
     </main>
   </section>

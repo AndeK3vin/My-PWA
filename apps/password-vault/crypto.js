@@ -15,6 +15,8 @@ export const VAULT_FORMAT_VERSION = 1;
 export const VAULT_SCHEMA_VERSION = 2;
 export const DEFAULT_PBKDF2_ITERATIONS = 600000;
 export const MIN_PBKDF2_ITERATIONS = 100000;
+export const PASSWORD_SLOT_TYPE = 'pbkdf2-aes-gcm';
+export const PRF_SLOT_TYPE = 'webauthn-prf-aes-gcm';
 
 export const DEFAULT_CATEGORIES = [
   'Email',
@@ -33,6 +35,8 @@ const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
 const AAD_DEK_WRAP = textEncoder.encode(`${VAULT_APP_ID}:v${VAULT_FORMAT_VERSION}:dek`);
+const AAD_DEK_WRAP_PRF = textEncoder.encode(`${VAULT_APP_ID}:v${VAULT_FORMAT_VERSION}:dek:webauthn-prf`);
+const HKDF_INFO_PRF = textEncoder.encode(`${VAULT_APP_ID}:v${VAULT_FORMAT_VERSION}:hkdf:webauthn-prf`);
 const AAD_PAYLOAD = textEncoder.encode(`${VAULT_APP_ID}:v${VAULT_FORMAT_VERSION}:payload`);
 
 export class VaultCryptoError extends Error {
@@ -118,6 +122,28 @@ async function deriveKekFromPassword(masterPassword, saltBytes, iterations) {
       hash: 'SHA-256',
     },
     baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['wrapKey', 'unwrapKey']
+  );
+}
+
+async function deriveKekFromPrfSecret(prfSecretBytes, hkdfSaltBytes) {
+  const cryptoApi = getCrypto();
+  const secretCopy = new Uint8Array(prfSecretBytes);
+  const ikm = await cryptoApi.subtle.importKey('raw', secretCopy, { name: 'HKDF' }, false, [
+    'deriveKey',
+  ]);
+  secretCopy.fill(0);
+
+  return cryptoApi.subtle.deriveKey(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: hkdfSaltBytes,
+      info: HKDF_INFO_PRF,
+    },
+    ikm,
     { name: 'AES-GCM', length: 256 },
     false,
     ['wrapKey', 'unwrapKey']
@@ -442,10 +468,202 @@ export async function encryptVaultPayload(currentEnvelope, dekKey, vaultData) {
 
 /**
  * Cambia la Master Password: verifica quella attuale, poi ruota salt, KEK, DEK e IV.
+ * Ruotando la DEK, eventuali vecchi slot Face ID vengono rimossi per sicurezza.
  */
 export async function changeMasterPassword(envelope, currentPassword, newPassword, options = {}) {
   const { data } = await unlockVault(envelope, currentPassword);
   return createEncryptedVault(newPassword, data, options);
+}
+
+/**
+ * Restituisce lo slot Face ID (WebAuthn PRF) eventualmente configurato per l'host corrente.
+ */
+export function getFaceIdSlot(envelope, rpId = null) {
+  if (!envelope || !Array.isArray(envelope.keySlots)) return null;
+  return (
+    envelope.keySlots.find(
+      (s) =>
+        s &&
+        s.type === PRF_SLOT_TYPE &&
+        typeof s.credentialId === 'string' &&
+        typeof s.prfSalt === 'string' &&
+        typeof s.hkdfSalt === 'string' &&
+        typeof s.iv === 'string' &&
+        typeof s.wrappedDek === 'string' &&
+        (rpId === null || s.rpId === rpId)
+    ) || null
+  );
+}
+
+/**
+ * Aggiunge (o sostituisce) uno slot chiave Face ID (WebAuthn PRF) per la stessa DEK del vault.
+ * Richiede la Master Password per verificare l'identità e ri-avvolgere la DEK.
+ */
+export async function addFaceIdKeySlot(
+  envelope,
+  masterPassword,
+  { credentialIdBase64, rpId, prfSaltBase64, prfSecretBytes }
+) {
+  if (typeof masterPassword !== 'string' || masterPassword.length === 0) {
+    throw new VaultCryptoError('Inserisci la Master Password.', 'INVALID_PASSWORD');
+  }
+  if (!(prfSecretBytes instanceof Uint8Array) || prfSecretBytes.length < 16) {
+    throw new VaultCryptoError('Segreto PRF non valido.', 'INVALID_FORMAT');
+  }
+
+  const passwordSlot = validateEnvelopeStructure(envelope);
+  const cryptoApi = getCrypto();
+
+  const saltBytes = base64ToBytes(envelope.kdf.salt);
+  const wrapIv = base64ToBytes(passwordSlot.iv);
+  const wrappedDekBytes = base64ToBytes(passwordSlot.wrappedDek);
+
+  const masterKek = await deriveKekFromPassword(masterPassword, saltBytes, envelope.kdf.iterations);
+
+  let tempDek;
+  try {
+    tempDek = await cryptoApi.subtle.unwrapKey(
+      'raw',
+      wrappedDekBytes,
+      masterKek,
+      {
+        name: 'AES-GCM',
+        iv: wrapIv,
+        additionalData: AAD_DEK_WRAP,
+      },
+      { name: 'AES-GCM', length: 256 },
+      true,
+      ['encrypt', 'decrypt']
+    );
+  } catch {
+    throw new VaultCryptoError('Master Password non valida.', 'INVALID_PASSWORD');
+  }
+
+  const hkdfSalt = randomBytes(SALT_BYTE_LENGTH);
+  const prfWrapIv = randomBytes(IV_BYTE_LENGTH);
+  const prfKek = await deriveKekFromPrfSecret(prfSecretBytes, hkdfSalt);
+
+  const prfWrappedDek = await cryptoApi.subtle.wrapKey('raw', tempDek, prfKek, {
+    name: 'AES-GCM',
+    iv: prfWrapIv,
+    additionalData: AAD_DEK_WRAP_PRF,
+  });
+
+  const otherSlots = envelope.keySlots.filter(
+    (s) => !(s && s.type === PRF_SLOT_TYPE && s.rpId === rpId)
+  );
+
+  const newSlot = {
+    id: `face-id-${rpId}`,
+    type: PRF_SLOT_TYPE,
+    rpId,
+    credentialId: credentialIdBase64,
+    prfSalt: prfSaltBase64,
+    hkdfSalt: bytesToBase64(hkdfSalt),
+    iv: bytesToBase64(prfWrapIv),
+    wrappedDek: bytesToBase64(new Uint8Array(prfWrappedDek)),
+    createdAt: new Date().toISOString(),
+  };
+
+  return {
+    ...envelope,
+    keySlots: [...otherSlots, newSlot],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Rimuove lo slot Face ID (per un dato rpId o tutti gli slot PRF se rpId è null).
+ */
+export function removeFaceIdKeySlot(envelope, rpId = null) {
+  validateEnvelopeStructure(envelope);
+  const filtered = envelope.keySlots.filter(
+    (s) => !(s && s.type === PRF_SLOT_TYPE && (rpId === null || s.rpId === rpId))
+  );
+  return {
+    ...envelope,
+    keySlots: filtered,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Sblocca il vault tramite il segreto restituito da Face ID (WebAuthn PRF).
+ * Restituisce i dati decifrati e la DEK non estraibile in RAM.
+ */
+export async function unlockVaultWithPrfSecret(envelope, prfSecretBytes, rpId = null) {
+  validateEnvelopeStructure(envelope);
+  const prfSlot = getFaceIdSlot(envelope, rpId);
+  if (!prfSlot) {
+    throw new VaultCryptoError('Face ID non risulta configurato per questo vault.', 'INVALID_FORMAT');
+  }
+  if (!(prfSecretBytes instanceof Uint8Array) || prfSecretBytes.length < 16) {
+    throw new VaultCryptoError('Verifica Face ID non valida.', 'INVALID_PASSWORD');
+  }
+
+  const cryptoApi = getCrypto();
+  const hkdfSalt = base64ToBytes(prfSlot.hkdfSalt);
+  const prfWrapIv = base64ToBytes(prfSlot.iv);
+  const wrappedDekBytes = base64ToBytes(prfSlot.wrappedDek);
+  const payloadIv = base64ToBytes(envelope.cipher.iv);
+  const ciphertextBytes = base64ToBytes(envelope.cipher.ciphertext);
+
+  const prfKek = await deriveKekFromPrfSecret(prfSecretBytes, hkdfSalt);
+
+  let dekKey;
+  try {
+    dekKey = await cryptoApi.subtle.unwrapKey(
+      'raw',
+      wrappedDekBytes,
+      prfKek,
+      {
+        name: 'AES-GCM',
+        iv: prfWrapIv,
+        additionalData: AAD_DEK_WRAP_PRF,
+      },
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt']
+    );
+  } catch {
+    throw new VaultCryptoError(
+      'Impossibile sbloccare con Face ID. Usa la Master Password.',
+      'INVALID_PASSWORD'
+    );
+  }
+
+  let plaintextBuffer;
+  try {
+    plaintextBuffer = await cryptoApi.subtle.decrypt(
+      {
+        name: 'AES-GCM',
+        iv: payloadIv,
+        additionalData: AAD_PAYLOAD,
+      },
+      dekKey,
+      ciphertextBytes
+    );
+  } catch {
+    throw new VaultCryptoError(
+      'Il contenuto del vault risulta corrotto o manomesso.',
+      'CORRUPTED_DATA'
+    );
+  }
+
+  const plaintextBytes = new Uint8Array(plaintextBuffer);
+  let parsed;
+  try {
+    parsed = JSON.parse(textDecoder.decode(plaintextBytes));
+  } catch {
+    throw new VaultCryptoError('I dati decifrati non sono un JSON valido.', 'CORRUPTED_DATA');
+  } finally {
+    plaintextBytes.fill(0);
+  }
+
+  return {
+    data: normalizeVaultData(parsed),
+    dekKey,
+  };
 }
 
 /**

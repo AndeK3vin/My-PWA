@@ -5,6 +5,10 @@ import {
   unlockVault,
   encryptVaultPayload,
   changeMasterPassword,
+  getFaceIdSlot,
+  addFaceIdKeySlot,
+  removeFaceIdKeySlot,
+  unlockVaultWithPrfSecret,
   serializeEnvelope,
   parseAndValidateEnvelope,
   mergeVaultData,
@@ -332,4 +336,68 @@ test('buildBackupFileName sanitizza prefisso e aggiunge data YYYY-MM-DD', () => 
     buildBackupFileName({ backupFilePrefix: '   ' }, date),
     'pw-vault-backup-2026-12-12.vault.json'
   );
+});
+
+test('slot Face ID (WebAuthn PRF): aggiunta, sblocco, segreto errato, rimozione e cambio Master Password', async () => {
+  const initial = createEmptyVaultData();
+  initial.entries.push({
+    id: 'faceid-entry',
+    title: 'Account Biometrico',
+    category: 'Banche',
+    username: 'user',
+    password: 'SecretBioPassword!',
+    updatedAt: '2026-12-12T00:00:00.000Z',
+  });
+
+  const { envelope } = await createEncryptedVault('MasterBio!2026', initial, FAST_OPTS);
+  const prfSecret = globalThis.crypto.getRandomValues(new Uint8Array(32));
+  const wrongPrfSecret = globalThis.crypto.getRandomValues(new Uint8Array(32));
+
+  // Aggiunta slot Face ID con Master Password errata deve fallire
+  await assert.rejects(
+    () =>
+      addFaceIdKeySlot(envelope, 'MasterErrata!', {
+        credentialIdBase64: 'Y3JlZC1pZA==',
+        rpId: 'andek3vin.github.io',
+        prfSaltBase64: 'c2FsdA==',
+        prfSecretBytes: prfSecret,
+      }),
+    (err) => err.code === 'INVALID_PASSWORD'
+  );
+
+  // Aggiunta slot Face ID con Master Password corretta
+  const withFaceId = await addFaceIdKeySlot(envelope, 'MasterBio!2026', {
+    credentialIdBase64: 'Y3JlZC1pZA==',
+    rpId: 'andek3vin.github.io',
+    prfSaltBase64: 'c2FsdA==',
+    prfSecretBytes: prfSecret,
+  });
+
+  assert.ok(getFaceIdSlot(withFaceId, 'andek3vin.github.io'));
+  assert.equal(getFaceIdSlot(withFaceId, 'altro-host.example'), null);
+
+  // Sblocco tramite PRF secret corretto
+  const unlockedByPrf = await unlockVaultWithPrfSecret(withFaceId, prfSecret, 'andek3vin.github.io');
+  assert.equal(unlockedByPrf.dekKey.extractable, false);
+  assert.equal(unlockedByPrf.data.entries[0].password, 'SecretBioPassword!');
+
+  // Sblocco tramite Master Password continua a funzionare identico
+  const unlockedByMaster = await unlockVault(withFaceId, 'MasterBio!2026');
+  assert.equal(unlockedByMaster.data.entries[0].password, 'SecretBioPassword!');
+
+  // Segreto PRF errato rifiutato
+  await assert.rejects(
+    () => unlockVaultWithPrfSecret(withFaceId, wrongPrfSecret, 'andek3vin.github.io'),
+    (err) => err.code === 'INVALID_PASSWORD'
+  );
+
+  // Cambio Master Password ruota la DEK e rimuove il vecchio slot Face ID
+  const rotated = await changeMasterPassword(withFaceId, 'MasterBio!2026', 'NuovaMasterBio!2027', FAST_OPTS);
+  assert.equal(getFaceIdSlot(rotated.envelope, 'andek3vin.github.io'), null);
+
+  // Rimozione manuale dello slot Face ID lascia funzionante la Master Password
+  const withoutFaceId = removeFaceIdKeySlot(withFaceId, 'andek3vin.github.io');
+  assert.equal(getFaceIdSlot(withoutFaceId, 'andek3vin.github.io'), null);
+  const unlockedAfterRemove = await unlockVault(withoutFaceId, 'MasterBio!2026');
+  assert.equal(unlockedAfterRemove.data.entries[0].title, 'Account Biometrico');
 });

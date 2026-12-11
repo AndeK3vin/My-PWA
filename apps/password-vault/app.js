@@ -4,6 +4,10 @@ import {
   unlockVault,
   encryptVaultPayload,
   changeMasterPassword,
+  getFaceIdSlot,
+  addFaceIdKeySlot,
+  removeFaceIdKeySlot,
+  unlockVaultWithPrfSecret,
   serializeEnvelope,
   parseAndValidateEnvelope,
   mergeVaultData,
@@ -11,6 +15,13 @@ import {
   generateId,
   normalizeEntry,
 } from './crypto.js';
+
+import {
+  isWebAuthnAvailable,
+  isPlatformBiometricsAvailable,
+  registerFaceIdPrf,
+  authenticateFaceIdPrf,
+} from './webauthn.js';
 
 import {
   DEFAULT_SETTINGS,
@@ -31,7 +42,7 @@ import {
   buildBackupFileName,
 } from './storage.js';
 
-const APP_VERSION = 'v1.1.0';
+const APP_VERSION = 'v1.2.0';
 const PROTECTED_CATEGORY = 'Altro';
 
 // Stato applicativo (i dati decifrati e la DEK vivono SOLO qui in RAM e vengono azzerati al blocco)
@@ -164,6 +175,7 @@ function lockVault(reasonMessage = null) {
 
   if (state.envelope) {
     showView('lock');
+    updateFaceIdLockUI();
     updateLockoutUI();
     if (reasonMessage) {
       showToast(reasonMessage);
@@ -245,6 +257,7 @@ function updateLockoutUI() {
   clearInterval(state.lockoutIntervalId);
   const banner = $('lockout-banner');
   const submitBtn = $('unlock-submit');
+  const faceIdBtn = $('btn-unlock-faceid');
   const input = $('unlock-password');
 
   const tick = () => {
@@ -254,10 +267,12 @@ function updateLockoutUI() {
       banner.textContent = `Troppi tentativi errati. Attendi ${secs} secondi prima di riprovare.`;
       banner.classList.remove('hidden');
       submitBtn.disabled = true;
+      faceIdBtn.disabled = true;
       input.disabled = true;
     } else {
       banner.classList.add('hidden');
       submitBtn.disabled = false;
+      faceIdBtn.disabled = false;
       input.disabled = false;
       clearInterval(state.lockoutIntervalId);
     }
@@ -266,6 +281,244 @@ function updateLockoutUI() {
   tick();
   if (state.lockout.lockedUntil > Date.now()) {
     state.lockoutIntervalId = setInterval(tick, 300);
+  }
+}
+
+function getCurrentRpId() {
+  return window.location.hostname;
+}
+
+function updateFaceIdLockUI() {
+  const box = $('faceid-unlock-box');
+  const slot = getFaceIdSlot(state.envelope, getCurrentRpId());
+  const canUse = Boolean(slot && isWebAuthnAvailable());
+  box.classList.toggle('hidden', !canUse);
+}
+
+async function renderFaceIdSettingsUI() {
+  const statusEl = $('faceid-status-text');
+  const enableBtn = $('btn-enable-faceid');
+  const disableBtn = $('btn-disable-faceid');
+
+  const rpId = getCurrentRpId();
+  const slot = getFaceIdSlot(state.envelope, rpId);
+  const webAuthnReady = isWebAuthnAvailable();
+
+  if (!webAuthnReady) {
+    statusEl.textContent =
+      'Stato: Non disponibile (richiede un browser moderno con supporto WebAuthn su HTTPS).';
+    enableBtn.classList.add('hidden');
+    disableBtn.classList.add('hidden');
+    return;
+  }
+
+  if (slot) {
+    statusEl.textContent = `Stato: Attivo su questo dominio (${rpId}) dal ${formatDateTime(slot.createdAt)}.`;
+    enableBtn.classList.add('hidden');
+    disableBtn.classList.remove('hidden');
+    return;
+  }
+
+  const platformBio = await isPlatformBiometricsAvailable();
+  statusEl.textContent = platformBio
+    ? 'Stato: Non attivo. Puoi attivarlo ora per sbloccare PW Vault con Face ID.'
+    : 'Stato: Non attivo (biometria di piattaforma non rilevata, ma puoi comunque provare l’attivazione).';
+  enableBtn.classList.remove('hidden');
+  disableBtn.classList.add('hidden');
+}
+
+function openEnableFaceIdModal() {
+  const rpId = getCurrentRpId();
+
+  const finalizeWithPrfSecret = async (masterPassword, prfData, errEl, btn, defaultLabel) => {
+    try {
+      const updated = await addFaceIdKeySlot(state.envelope, masterPassword, prfData);
+      state.envelope = updated;
+      await saveEncryptedVault(state.envelope);
+      closeModal();
+      await renderFaceIdSettingsUI();
+      showToast('Face ID attivato con successo');
+    } catch (err) {
+      errEl.textContent = err.message || 'Errore durante il salvataggio dello slot Face ID.';
+      errEl.classList.remove('hidden');
+      btn.disabled = false;
+      btn.textContent = defaultLabel;
+    } finally {
+      if (prfData?.prfSecretBytes instanceof Uint8Array) {
+        prfData.prfSecretBytes.fill(0);
+      }
+    }
+  };
+
+  const openSecondStepModal = (masterPassword, meta) => {
+    openModal({
+      title: 'Completa attivazione Face ID',
+      buildBody: (body) => {
+        const p = document.createElement('p');
+        p.className = 'muted small-text';
+        p.textContent =
+          'Passkey creata correttamente. Tocca il pulsante qui sotto per un secondo Face ID e collegarla alla tua cassaforte.';
+        const errEl = document.createElement('p');
+        errEl.id = 'modal-faceid-step2-err';
+        errEl.className = 'error-text hidden';
+        body.append(p, errEl);
+      },
+      actions: [
+        { label: 'Annulla', className: 'btn btn-secondary', onClick: closeModal },
+        {
+          label: 'Conferma Face ID',
+          className: 'btn btn-primary',
+          onClick: async (btn) => {
+            const errEl = $('modal-faceid-step2-err');
+            errEl.classList.add('hidden');
+            btn.disabled = true;
+            btn.textContent = 'Verifica Face ID…';
+
+            try {
+              // Chiamata diretta nel click handler per mantenere valida la user-gesture su iOS Safari
+              const prfSecretBytes = await authenticateFaceIdPrf(meta);
+              await finalizeWithPrfSecret(
+                masterPassword,
+                { ...meta, prfSecretBytes },
+                errEl,
+                btn,
+                'Conferma Face ID'
+              );
+            } catch (err) {
+              errEl.textContent = err.message || 'Verifica Face ID non riuscita.';
+              errEl.classList.remove('hidden');
+              btn.disabled = false;
+              btn.textContent = 'Conferma Face ID';
+            }
+          },
+        },
+      ],
+    });
+  };
+
+  openModal({
+    title: 'Attiva sblocco con Face ID',
+    buildBody: (body) => {
+      const p = document.createElement('p');
+      p.className = 'muted small-text';
+      p.textContent =
+        'Inserisci la tua Master Password per autorizzare il collegamento della cassaforte a Face ID su questo dispositivo.';
+
+      const field = document.createElement('label');
+      field.className = 'field';
+      const span = document.createElement('span');
+      span.textContent = 'Master Password attuale';
+      const input = document.createElement('input');
+      input.id = 'modal-faceid-mp';
+      input.type = 'password';
+      input.autocomplete = 'current-password';
+      input.placeholder = 'Master Password';
+      field.append(span, input);
+
+      const errEl = document.createElement('p');
+      errEl.id = 'modal-faceid-err';
+      errEl.className = 'error-text hidden';
+
+      body.append(p, field, errEl);
+    },
+    actions: [
+      { label: 'Annulla', className: 'btn btn-secondary', onClick: closeModal },
+      {
+        label: 'Continua con Face ID',
+        className: 'btn btn-primary',
+        onClick: async (btn) => {
+          const masterPassword = $('modal-faceid-mp').value;
+          const errEl = $('modal-faceid-err');
+          errEl.classList.add('hidden');
+
+          if (!masterPassword) {
+            errEl.textContent = 'Inserisci la Master Password attuale.';
+            errEl.classList.remove('hidden');
+            return;
+          }
+
+          btn.disabled = true;
+          btn.textContent = 'Attesa Face ID…';
+
+          try {
+            // Chiamata WebAuthn immediata (zero await prima) per rispettare la user-gesture di Safari iOS
+            const prfData = await registerFaceIdPrf(rpId);
+            await finalizeWithPrfSecret(
+              masterPassword,
+              prfData,
+              errEl,
+              btn,
+              'Continua con Face ID'
+            );
+          } catch (err) {
+            if (err && err.code === 'NEEDS_SECOND_STEP' && err.meta) {
+              openSecondStepModal(masterPassword, err.meta);
+              return;
+            }
+            errEl.textContent = err.message || 'Impossibile attivare Face ID.';
+            errEl.classList.remove('hidden');
+            btn.disabled = false;
+            btn.textContent = 'Continua con Face ID';
+          }
+        },
+      },
+    ],
+  });
+}
+
+async function handleFaceIdUnlock() {
+  if (state.lockout.lockedUntil > Date.now()) {
+    updateLockoutUI();
+    return;
+  }
+
+  const rpId = getCurrentRpId();
+  const slot = getFaceIdSlot(state.envelope, rpId);
+  if (!slot) {
+    updateFaceIdLockUI();
+    return;
+  }
+
+  const errEl = $('unlock-error');
+  const btn = $('btn-unlock-faceid');
+  errEl.classList.add('hidden');
+  btn.disabled = true;
+  btn.textContent = 'Verifica Face ID…';
+
+  let prfSecretBytes = null;
+  try {
+    prfSecretBytes = await authenticateFaceIdPrf({
+      credentialIdBase64: slot.credentialId,
+      rpId: slot.rpId,
+      prfSaltBase64: slot.prfSalt,
+    });
+
+    const unlocked = await unlockVaultWithPrfSecret(state.envelope, prfSecretBytes, rpId);
+    state.dekKey = unlocked.dekKey;
+    state.vaultData = unlocked.data;
+    if (unlocked.data.settings) {
+      state.settings = await saveSettings(unlocked.data.settings);
+    } else {
+      state.vaultData.settings = { ...state.settings };
+    }
+    state.lockout = await resetLockoutState();
+    $('unlock-password').value = '';
+    $('unlock-password').type = 'password';
+
+    resetInactivityTimer();
+    renderMainView();
+    showView('main');
+  } catch (err) {
+    errEl.textContent = err.message || 'Impossibile sbloccare con Face ID. Usa la Master Password.';
+    errEl.classList.remove('hidden');
+  } finally {
+    if (prfSecretBytes instanceof Uint8Array) {
+      prfSecretBytes.fill(0);
+    }
+    if (state.lockout.lockedUntil <= Date.now()) {
+      btn.disabled = false;
+    }
+    btn.textContent = 'Sblocca con Face ID';
   }
 }
 
@@ -843,6 +1096,7 @@ function openSettingsView() {
   $('mp-error').classList.add('hidden');
 
   renderSettingsCategories();
+  renderFaceIdSettingsUI();
   showView('settings');
 }
 
@@ -1243,6 +1497,9 @@ function bindEvents() {
 
   $('setup-import-btn').addEventListener('click', () => triggerImportPicker('setup'));
 
+  // Sblocco Face ID
+  $('btn-unlock-faceid').addEventListener('click', handleFaceIdUnlock);
+
   // Sblocco / Login
   $('unlock-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1480,6 +1737,35 @@ function bindEvents() {
     showToast(`Categoria "${name}" aggiunta`);
   });
 
+  $('btn-enable-faceid').addEventListener('click', openEnableFaceIdModal);
+
+  $('btn-disable-faceid').addEventListener('click', () => {
+    openModal({
+      title: 'Disattivare Face ID?',
+      buildBody: (body) => {
+        const p = document.createElement('p');
+        p.className = 'muted small-text';
+        p.textContent =
+          'Lo sblocco con Face ID verrà rimosso da questo dispositivo. Potrai comunque accedere sempre con la tua Master Password e riattivarlo quando vuoi.';
+        body.appendChild(p);
+      },
+      actions: [
+        { label: 'Annulla', className: 'btn btn-secondary', onClick: closeModal },
+        {
+          label: 'Disattiva',
+          className: 'btn btn-danger',
+          onClick: async () => {
+            state.envelope = removeFaceIdKeySlot(state.envelope, getCurrentRpId());
+            await saveEncryptedVault(state.envelope);
+            closeModal();
+            await renderFaceIdSettingsUI();
+            showToast('Face ID disattivato');
+          },
+        },
+      ],
+    });
+  });
+
   $('change-mp-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const cur = $('mp-current').value;
@@ -1504,6 +1790,7 @@ function bindEvents() {
     btn.textContent = 'Ricifratura vault…';
 
     try {
+      const hadFaceId = Boolean(getFaceIdSlot(state.envelope, getCurrentRpId()));
       const rotated = await changeMasterPassword(state.envelope, cur, next);
       state.envelope = rotated.envelope;
       state.dekKey = rotated.dekKey;
@@ -1511,11 +1798,16 @@ function bindEvents() {
       await saveEncryptedVault(state.envelope);
       state.backupStatus = await incrementPendingChanges(1);
       updateBackupIndicators();
+      await renderFaceIdSettingsUI();
 
       $('mp-current').value = '';
       $('mp-new').value = '';
       $('mp-confirm').value = '';
-      showToast('Master Password aggiornata — esporta un nuovo backup');
+      showToast(
+        hadFaceId
+          ? 'Master Password aggiornata — riattiva Face ID e fai un backup'
+          : 'Master Password aggiornata — esporta un nuovo backup'
+      );
     } catch (err) {
       errEl.textContent = err.message || 'Errore durante il cambio Master Password.';
       errEl.classList.remove('hidden');
@@ -1655,6 +1947,7 @@ async function init() {
 
     if (state.envelope) {
       showView('lock');
+      updateFaceIdLockUI();
       updateLockoutUI();
     } else {
       showView('setup');

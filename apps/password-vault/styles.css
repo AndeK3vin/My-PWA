@@ -151,6 +151,10 @@ body {
   color: var(--text);
 }
 
+.faceid-unlock-box {
+  margin-bottom: 6px;
+}
+
 /* Layout viste */
 .view {
   min-height: 100dvh;
