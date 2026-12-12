@@ -56,9 +56,42 @@ import {
   shouldAutoWipeVault,
 } from './storage.js';
 
-const APP_VERSION = 'v1.9.0';
+const APP_VERSION = 'v1.10.0';
 const PROTECTED_CATEGORY = 'Varie';
 const PREDEFINED_CATEGORY_SET = new Set(DEFAULT_CATEGORIES);
+
+const APP_ICON_THEMES = {
+  monochrome: {
+    bgStart: '#2c2c30',
+    bgEnd: '#0d0d0f',
+    lock: '#f5f5f7',
+    keyhole: '#151517',
+    png: './icon-monochrome-180.png',
+  },
+  'titanium-gold': {
+    bgStart: '#29241c',
+    bgEnd: '#12100b',
+    lock: '#e2be62',
+    keyhole: '#1a1610',
+    png: './icon-titanium-gold-180.png',
+  },
+  'obsidian-emerald': {
+    bgStart: '#102d24',
+    bgEnd: '#071611',
+    lock: '#34d399',
+    keyhole: '#0a1e18',
+    png: './icon-obsidian-emerald-180.png',
+  },
+  'graphite-indigo': {
+    bgStart: '#211c3a',
+    bgEnd: '#0e0b1c',
+    lock: '#a78bfa',
+    keyhole: '#151129',
+    png: './icon-graphite-indigo-180.png',
+  },
+};
+
+let appIconGradSeq = 0;
 
 const THEME_META_BG = {
   monochrome: { light: '#f5f5f7', dark: '#000000' },
@@ -99,6 +132,8 @@ const state = {
   inactivityTimerId: null,
   lockoutIntervalId: null,
   toastTimerId: null,
+  isModalOpen: false,
+  modalScrollLockY: 0,
   pendingImportContext: null, // 'setup' | 'unlocked'
   swRegistration: null,
   waitingWorker: null,
@@ -127,6 +162,93 @@ function resolveColorScheme(mode = state.settings?.themeMode) {
   return systemDarkQuery?.matches ? 'dark' : 'light';
 }
 
+function resolveAppIconStyle(settings = state.settings) {
+  const s = settings || DEFAULT_SETTINGS;
+  if (s.appIconStyle && s.appIconStyle !== 'auto' && APP_ICON_THEMES[s.appIconStyle]) {
+    return s.appIconStyle;
+  }
+  return APP_ICON_THEMES[s.themePalette] ? s.themePalette : 'monochrome';
+}
+
+function createAppIconSvg(styleKey) {
+  const t = APP_ICON_THEMES[styleKey] || APP_ICON_THEMES.monochrome;
+  const gradId = `app-icon-grad-${++appIconGradSeq}`;
+
+  const svg = createSvgElement('svg', {
+    viewBox: '0 0 512 512',
+    'aria-hidden': 'true',
+  });
+
+  const defs = createSvgElement('defs');
+  const grad = createSvgElement('linearGradient', {
+    id: gradId,
+    x1: '0%',
+    y1: '0%',
+    x2: '100%',
+    y2: '100%',
+  });
+  grad.append(
+    createSvgElement('stop', { offset: '0%', 'stop-color': t.bgStart }),
+    createSvgElement('stop', { offset: '100%', 'stop-color': t.bgEnd })
+  );
+  defs.appendChild(grad);
+
+  svg.append(
+    defs,
+    createSvgElement('rect', { width: '512', height: '512', fill: `url(#${gradId})` }),
+    createSvgElement('path', {
+      d: 'M176 232v-48c0-44.2 35.8-80 80-80s80 35.8 80 80v48',
+      fill: 'none',
+      stroke: t.lock,
+      'stroke-width': '34',
+      'stroke-linecap': 'round',
+    }),
+    createSvgElement('rect', {
+      x: '132',
+      y: '224',
+      width: '248',
+      height: '184',
+      rx: '34',
+      fill: t.lock,
+    }),
+    createSvgElement('circle', { cx: '256', cy: '304', r: '24', fill: t.keyhole }),
+    createSvgElement('rect', {
+      x: '245',
+      y: '314',
+      width: '22',
+      height: '46',
+      rx: '11',
+      fill: t.keyhole,
+    })
+  );
+
+  return svg;
+}
+
+function buildAppIconDataUrl(styleKey) {
+  const t = APP_ICON_THEMES[styleKey] || APP_ICON_THEMES.monochrome;
+  const raw = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="${t.bgStart}"/><stop offset="100%" stop-color="${t.bgEnd}"/></linearGradient></defs><rect width="512" height="512" rx="112" fill="url(#g)"/><path d="M176 232v-48c0-44.2 35.8-80 80-80s80 35.8 80 80v48" fill="none" stroke="${t.lock}" stroke-width="34" stroke-linecap="round"/><rect x="132" y="224" width="248" height="184" rx="34" fill="${t.lock}"/><circle cx="256" cy="304" r="24" fill="${t.keyhole}"/><rect x="245" y="314" width="22" height="46" rx="11" fill="${t.keyhole}"/></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(raw)}`;
+}
+
+function renderAppEmblems(styleKey) {
+  const resolved = APP_ICON_THEMES[styleKey] ? styleKey : 'monochrome';
+  const theme = APP_ICON_THEMES[resolved];
+
+  document.querySelectorAll('.app-emblem').forEach((el) => {
+    el.replaceChildren(createAppIconSvg(resolved));
+  });
+
+  const favicon = $('link-favicon');
+  if (favicon) {
+    favicon.href = buildAppIconDataUrl(resolved);
+  }
+  const appleIcon = $('link-apple-touch-icon');
+  if (appleIcon && theme.png) {
+    appleIcon.href = theme.png;
+  }
+}
+
 function renderAppearanceSettingsUI() {
   const s = state.settings || DEFAULT_SETTINGS;
 
@@ -134,6 +256,19 @@ function renderAppearanceSettingsUI() {
     const active = btn.dataset.palette === s.themePalette;
     btn.classList.toggle('active', active);
     btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+
+  const resolvedThemeIcon = APP_ICON_THEMES[s.themePalette] ? s.themePalette : 'monochrome';
+  document.querySelectorAll('#app-icon-grid .app-icon-btn').forEach((btn) => {
+    const styleChoice = btn.dataset.iconStyle;
+    const active = styleChoice === (s.appIconStyle || 'auto');
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    const mini = btn.querySelector('.app-icon-mini');
+    if (mini) {
+      const previewStyle = styleChoice === 'auto' ? resolvedThemeIcon : styleChoice;
+      mini.replaceChildren(createAppIconSvg(previewStyle));
+    }
   });
 
   document.querySelectorAll('#theme-mode-control .segmented-btn').forEach((btn) => {
@@ -180,6 +315,7 @@ function applyAppearancePreferences(settings = state.settings) {
     darkMeta.content = resolved === 'light' && s.themeMode === 'light' ? bgPalette.light : bgPalette.dark;
   }
 
+  renderAppEmblems(resolveAppIconStyle(s));
   renderAppearanceSettingsUI();
 }
 
@@ -3280,17 +3416,45 @@ async function handleImportFileSelected(file) {
 }
 
 /* =========================================================
- * Modale generica
+ * Modale generica + blocco scroll pagina + swipe-down iOS Sheet
  * ========================================================= */
 
+function isSheetModalActive() {
+  return (
+    document.documentElement.dataset.sheetModals === 'on' &&
+    typeof window !== 'undefined' &&
+    window.innerWidth <= 680
+  );
+}
+
 function openModal({ title, buildBody, actions }) {
+  const backdrop = $('modal-backdrop');
+  const card = backdrop.querySelector('.modal-card');
+
+  if (!state.isModalOpen) {
+    state.modalScrollLockY = window.scrollY || window.pageYOffset || 0;
+    document.body.style.top = `-${state.modalScrollLockY}px`;
+    document.body.classList.add('modal-open');
+    state.isModalOpen = true;
+  }
+
+  if (card) {
+    card.style.transform = '';
+    card.style.transition = '';
+    card.style.opacity = '';
+    card.style.animation = '';
+  }
+  backdrop.style.background = '';
+
   $('modal-title').textContent = title;
   const body = $('modal-body');
   const actionsEl = $('modal-actions');
+  body.classList.remove('modal-body-scroll');
   body.replaceChildren();
   actionsEl.replaceChildren();
 
   buildBody(body);
+  body.scrollTop = 0;
 
   for (const act of actions) {
     const btn = document.createElement('button');
@@ -3301,16 +3465,182 @@ function openModal({ title, buildBody, actions }) {
     actionsEl.appendChild(btn);
   }
 
-  $('modal-backdrop').classList.remove('hidden');
+  backdrop.classList.remove('hidden');
 }
 
 function closeModal() {
   state.pendingCustomLogoCallback = null;
-  $('modal-backdrop').classList.add('hidden');
+  const backdrop = $('modal-backdrop');
+  const card = backdrop.querySelector('.modal-card');
+  if (card) {
+    card.style.transform = '';
+    card.style.transition = '';
+    card.style.opacity = '';
+    card.style.animation = '';
+  }
+  backdrop.style.background = '';
+  backdrop.classList.add('hidden');
   const body = $('modal-body');
   body.classList.remove('modal-body-scroll');
   body.replaceChildren();
   $('modal-actions').replaceChildren();
+
+  if (state.isModalOpen) {
+    state.isModalOpen = false;
+    document.body.classList.remove('modal-open');
+    document.body.style.top = '';
+    window.scrollTo({ top: state.modalScrollLockY, behavior: 'instant' });
+  }
+}
+
+function setupModalTouchBehavior() {
+  const backdrop = $('modal-backdrop');
+  const card = backdrop.querySelector('.modal-card');
+  const grip = $('modal-sheet-grip');
+  const titleEl = $('modal-title');
+  if (!backdrop || !card) return;
+
+  // Blocca ogni scroll sullo sfondo scuro attorno al foglio
+  backdrop.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!e.target.closest('.modal-body-scroll')) {
+        e.preventDefault();
+      }
+    },
+    { passive: false }
+  );
+
+  let active = false;
+  let dragging = false;
+  let fromHeader = false;
+  let inScrollBody = false;
+  let startY = 0;
+  let startX = 0;
+  let lastClientY = 0;
+  let startScrollTop = 0;
+  let dragOriginY = 0;
+  let dragStartTime = 0;
+  let currentSheetDy = 0;
+
+  card.addEventListener(
+    'touchstart',
+    (e) => {
+      if (e.touches.length !== 1) {
+        active = false;
+        return;
+      }
+      const touch = e.touches[0];
+      const tag = e.target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+        // Consente interazione normale sui campi di testo pur restando dentro il modal
+        inScrollBody = Boolean(e.target.closest('.modal-body-scroll'));
+        fromHeader = false;
+        active = true;
+      } else {
+        fromHeader = Boolean(
+          (grip && grip.contains(e.target)) || (titleEl && titleEl.contains(e.target))
+        );
+        inScrollBody = Boolean(e.target.closest('.modal-body-scroll'));
+        active = true;
+      }
+
+      const scrollBody = $('modal-body');
+      startY = touch.clientY;
+      startX = touch.clientX;
+      lastClientY = touch.clientY;
+      startScrollTop = scrollBody ? scrollBody.scrollTop : 0;
+      dragging = false;
+      dragOriginY = touch.clientY;
+      dragStartTime = 0;
+      currentSheetDy = 0;
+    },
+    { passive: true }
+  );
+
+  card.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!active || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const totalDy = touch.clientY - startY;
+      const totalDx = touch.clientX - startX;
+      const stepDy = touch.clientY - lastClientY;
+      lastClientY = touch.clientY;
+
+      const scrollBody = $('modal-body');
+      const sheetActive = isSheetModalActive();
+
+      if (
+        !dragging &&
+        sheetActive &&
+        (fromHeader || (inScrollBody && startScrollTop <= 2 && scrollBody && scrollBody.scrollTop <= 0)) &&
+        totalDy > 8 &&
+        Math.abs(totalDy) > Math.abs(totalDx)
+      ) {
+        dragging = true;
+        dragOriginY = touch.clientY;
+        dragStartTime = Date.now();
+        card.style.animation = 'none';
+        card.style.transition = 'none';
+      }
+
+      if (dragging) {
+        e.preventDefault();
+        currentSheetDy = Math.max(0, touch.clientY - dragOriginY);
+        card.style.transform = `translateY(${currentSheetDy}px)`;
+        const bgAlpha = Math.max(0.08, 0.52 * (1 - currentSheetDy / 360));
+        backdrop.style.background = `rgba(0, 0, 0, ${bgAlpha.toFixed(3)})`;
+        return;
+      }
+
+      if (inScrollBody && scrollBody) {
+        const canScroll = scrollBody.scrollHeight > scrollBody.clientHeight + 1;
+        const atTop = scrollBody.scrollTop <= 0;
+        const atBottom =
+          scrollBody.scrollTop + scrollBody.clientHeight >= scrollBody.scrollHeight - 1;
+
+        if (!canScroll || (atTop && stepDy > 0) || (atBottom && stepDy < 0)) {
+          e.preventDefault();
+        }
+        return;
+      }
+
+      e.preventDefault();
+    },
+    { passive: false }
+  );
+
+  const finishDrag = () => {
+    if (!active) return;
+    active = false;
+    if (!dragging) return;
+    dragging = false;
+
+    const elapsed = Math.max(1, Date.now() - dragStartTime);
+    const velocity = currentSheetDy / elapsed;
+    const shouldClose = currentSheetDy > 85 || (velocity > 0.45 && currentSheetDy > 30);
+
+    if (shouldClose) {
+      card.style.transition =
+        'transform 170ms cubic-bezier(0.22, 1, 0.36, 1), opacity 170ms ease';
+      card.style.transform = 'translateY(100%)';
+      card.style.opacity = '0';
+      backdrop.style.background = 'rgba(0, 0, 0, 0)';
+      setTimeout(() => {
+        if (!backdrop.classList.contains('hidden')) {
+          closeModal();
+        }
+      }, 160);
+    } else {
+      card.style.transition = 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1)';
+      card.style.transform = 'translateY(0)';
+      backdrop.style.background = '';
+    }
+  };
+
+  card.addEventListener('touchend', finishDrag, { passive: true });
+  card.addEventListener('touchcancel', finishDrag, { passive: true });
 }
 
 /* =========================================================
@@ -3743,6 +4073,12 @@ function bindEvents() {
     });
   });
 
+  document.querySelectorAll('#app-icon-grid .app-icon-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      updateAppearanceSetting({ appIconStyle: btn.dataset.iconStyle });
+    });
+  });
+
   document.querySelectorAll('#theme-mode-control .segmented-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       updateAppearanceSetting({ themeMode: btn.dataset.mode });
@@ -3962,7 +4298,8 @@ function bindEvents() {
     });
   });
 
-  // Chiusura modale cliccando sullo sfondo
+  // Chiusura modale cliccando sullo sfondo + blocco scroll & swipe-down
+  setupModalTouchBehavior();
   $('modal-backdrop').addEventListener('click', (e) => {
     if (e.target === $('modal-backdrop')) {
       closeModal();
@@ -4095,6 +4432,7 @@ async function init() {
       showView('setup');
     }
   } catch {
+    applyAppearancePreferences(DEFAULT_SETTINGS);
     showView('setup');
     showToast('Errore di accesso allo storage locale');
   }

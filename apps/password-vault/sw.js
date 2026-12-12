@@ -1,6 +1,6 @@
 // PW Vault — Service Worker 100% offline
 // Incrementare CACHE_NAME a ogni modifica pubblicata per attivare il banner di aggiornamento su iPhone.
-const CACHE_NAME = 'pw-vault-v1.9.0';
+const CACHE_NAME = 'pw-vault-v1.10.0';
 
 const ASSETS = [
   './',
@@ -15,6 +15,10 @@ const ASSETS = [
   './icon.svg',
   './icon-180.png',
   './icon-512.png',
+  './icon-monochrome-180.png',
+  './icon-titanium-gold-180.png',
+  './icon-obsidian-emerald-180.png',
+  './icon-graphite-indigo-180.png',
 ];
 
 self.addEventListener('install', (event) => {

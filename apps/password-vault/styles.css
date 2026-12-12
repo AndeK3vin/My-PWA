@@ -194,6 +194,14 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+body.modal-open {
+  position: fixed;
+  left: 0;
+  right: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
 .hidden {
   display: none !important;
 }
@@ -355,6 +363,14 @@ body {
   align-items: center;
   justify-content: center;
   font-size: 1.85rem;
+  overflow: hidden;
+  padding: 0;
+}
+
+.app-emblem svg {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
 /* Header fisso in alto (sticky) — il tasto + Nuova resta sempre visibile */
@@ -1402,6 +1418,59 @@ textarea:focus {
   white-space: nowrap;
 }
 
+.app-icon-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.app-icon-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 11px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.app-icon-btn:active {
+  transform: scale(0.97);
+}
+
+.app-icon-btn.span-full {
+  grid-column: 1 / -1;
+}
+
+.app-icon-btn.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.app-icon-mini {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  overflow: hidden;
+  flex-shrink: 0;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+
+.app-icon-mini svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
 .segmented-control {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2008,6 +2077,8 @@ textarea:focus {
   align-items: center;
   justify-content: center;
   padding: 18px;
+  overscroll-behavior: none;
+  touch-action: none;
 }
 
 html[data-glass="on"] .modal-backdrop {
@@ -2029,14 +2100,24 @@ html[data-glass="on"] .modal-backdrop {
   animation: modalPopIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.modal-sheet-handle {
+.modal-sheet-grip {
   display: none;
-  width: 38px;
+  justify-content: center;
+  align-items: center;
+  padding: 8px 0 12px;
+  margin: -10px -18px 2px;
+  cursor: grab;
+  touch-action: none;
+  flex-shrink: 0;
+}
+
+.modal-sheet-handle {
+  display: block;
+  width: 40px;
   height: 5px;
   border-radius: 999px;
   background: var(--divider-strong);
-  margin: -4px auto 12px;
-  flex-shrink: 0;
+  margin: 0;
 }
 
 @media (max-width: 680px) {
@@ -2052,10 +2133,11 @@ html[data-glass="on"] .modal-backdrop {
     border-bottom: none;
     padding: 14px 18px calc(18px + env(safe-area-inset-bottom, 0px));
     animation: modalSheetIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    will-change: transform;
   }
 
-  html[data-sheet-modals="on"] .modal-sheet-handle {
-    display: block;
+  html[data-sheet-modals="on"] .modal-sheet-grip {
+    display: flex;
   }
 }
 
@@ -2063,6 +2145,9 @@ html[data-glass="on"] .modal-backdrop {
   overflow-y: auto;
   max-height: 62dvh;
   padding-right: 2px;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
 }
 
 .logo-picker-actions {
@@ -2304,6 +2389,7 @@ html[data-animations="off"] .dual-tab:active,
 html[data-animations="off"] .category-tile:active,
 html[data-animations="off"] .entry-card:active,
 html[data-animations="off"] .theme-swatch-btn:active,
+html[data-animations="off"] .app-icon-btn:active,
 html[data-animations="off"] .segmented-btn:active,
 html[data-animations="off"] .category-select-trigger:active,
 html[data-animations="off"] .category-picker-option:active,

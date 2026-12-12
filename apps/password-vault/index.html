@@ -14,8 +14,8 @@
   <meta id="meta-theme-color-dark" name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
   <title>PW Vault</title>
   <link rel="manifest" href="./manifest.json" />
-  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png" />
+  <link id="link-favicon" rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link id="link-apple-touch-icon" rel="apple-touch-icon" sizes="180x180" href="./icon-180.png" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
 <body>
@@ -115,7 +115,7 @@
         Importa da backup (.vault.json)
       </button>
 
-      <p class="version-footnote">PW Vault <span class="app-version">v1.9.0</span> · 100% locale e offline</p>
+      <p class="version-footnote">PW Vault <span class="app-version">v1.10.0</span> · 100% locale e offline</p>
     </div>
   </section>
 
@@ -159,7 +159,7 @@
         </button>
       </form>
 
-      <p class="version-footnote">PW Vault <span class="app-version">v1.9.0</span> · Cifratura AES-256-GCM</p>
+      <p class="version-footnote">PW Vault <span class="app-version">v1.10.0</span> · Cifratura AES-256-GCM</p>
     </div>
   </section>
 
@@ -169,7 +169,7 @@
       <div class="header-top">
         <div class="brand-group">
           <h1 class="brand-title">PW Vault</h1>
-          <span class="version-pill app-version">v1.9.0</span>
+          <span class="version-pill app-version">v1.10.0</span>
         </div>
 
         <div class="header-actions">
@@ -376,7 +376,7 @@
     <header class="sticky-header sub-header">
       <button id="settings-back" type="button" class="btn-text">← Indietro</button>
       <h2 class="sub-title">Impostazioni &amp; Backup</h2>
-      <span class="version-pill app-version">v1.9.0</span>
+      <span class="version-pill app-version">v1.10.0</span>
     </header>
 
     <main class="main-content stack">
@@ -434,6 +434,35 @@
             </button>
             <button type="button" class="theme-swatch-btn" data-palette="graphite-indigo">
               <span class="swatch-dot swatch-graphite-indigo" aria-hidden="true"></span>
+              <span class="swatch-label">Indaco Pro</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="field-heading">
+            <span class="field-title">Icona app</span>
+            <span class="item-subtitle">Stile del lucchetto in app e nella scheda browser (indipendente dal tema). Su iPhone l'icona già salvata sulla Home non può cambiare da sola: richiede un backup e di ri-aggiungere l'app.</span>
+          </div>
+          <div id="app-icon-grid" class="app-icon-grid" role="group" aria-label="Icona app">
+            <button type="button" class="app-icon-btn span-full" data-icon-style="auto">
+              <span class="app-icon-mini" aria-hidden="true"></span>
+              <span class="swatch-label">Segui tema</span>
+            </button>
+            <button type="button" class="app-icon-btn" data-icon-style="monochrome">
+              <span class="app-icon-mini" aria-hidden="true"></span>
+              <span class="swatch-label">Monocromatico</span>
+            </button>
+            <button type="button" class="app-icon-btn" data-icon-style="titanium-gold">
+              <span class="app-icon-mini" aria-hidden="true"></span>
+              <span class="swatch-label">Titanio &amp; Oro</span>
+            </button>
+            <button type="button" class="app-icon-btn" data-icon-style="obsidian-emerald">
+              <span class="app-icon-mini" aria-hidden="true"></span>
+              <span class="swatch-label">Smeraldo</span>
+            </button>
+            <button type="button" class="app-icon-btn" data-icon-style="graphite-indigo">
+              <span class="app-icon-mini" aria-hidden="true"></span>
               <span class="swatch-label">Indaco Pro</span>
             </button>
           </div>
@@ -679,7 +708,7 @@
           <p class="item-subtitle">Controlla se è presente una nuova versione su GitHub Pages senza perdere dati locali</p>
         </div>
         <p class="small-text">
-          Versione installata: <strong class="app-version">v1.9.0</strong>
+          Versione installata: <strong class="app-version">v1.10.0</strong>
         </p>
         <button id="btn-check-update" type="button" class="btn btn-secondary btn-full">
           Controlla aggiornamenti
@@ -698,7 +727,7 @@
       </section>
 
       <p class="version-footnote">
-        PW Vault <span class="app-version">v1.9.0</span> · PBKDF2-SHA256 (600.000) + AES-256-GCM
+        PW Vault <span class="app-version">v1.10.0</span> · PBKDF2-SHA256 (600.000) + AES-256-GCM
       </p>
     </main>
   </section>
@@ -710,7 +739,9 @@
   <!-- Modale generica (Importazione backup / Conferme) -->
   <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
     <div class="modal-card">
-      <div class="modal-sheet-handle" aria-hidden="true"></div>
+      <div id="modal-sheet-grip" class="modal-sheet-grip" aria-hidden="true">
+        <div class="modal-sheet-handle"></div>
+      </div>
       <h3 id="modal-title"></h3>
       <div id="modal-body" class="stack-sm"></div>
       <div id="modal-actions" class="modal-actions"></div>

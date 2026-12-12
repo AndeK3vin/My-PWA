@@ -681,6 +681,7 @@ test('brand-icons: almeno 50 servizi offline e riconoscimento automatico dal tit
 test('impostazioni Aspetto & Stile: default, retrocompatibilità legacy, sanitizzazione e backup cifrato', async () => {
   assert.equal(DEFAULT_SETTINGS.themePalette, 'monochrome');
   assert.equal(DEFAULT_SETTINGS.themeMode, 'auto');
+  assert.equal(DEFAULT_SETTINGS.appIconStyle, 'auto');
   assert.equal(DEFAULT_SETTINGS.uiGlass, true);
   assert.equal(DEFAULT_SETTINGS.uiAnimations, true);
   assert.equal(DEFAULT_SETTINGS.uiTileStagger, true);
@@ -691,6 +692,7 @@ test('impostazioni Aspetto & Stile: default, retrocompatibilità legacy, sanitiz
   assert.equal(fromLegacy.backgroundLockSeconds, 45);
   assert.equal(fromLegacy.themePalette, 'monochrome');
   assert.equal(fromLegacy.themeMode, 'auto');
+  assert.equal(fromLegacy.appIconStyle, 'auto');
   assert.equal(fromLegacy.uiGlass, true);
   assert.equal(fromLegacy.uiAnimations, true);
   assert.equal(fromLegacy.uiTileStagger, true);
@@ -700,6 +702,7 @@ test('impostazioni Aspetto & Stile: default, retrocompatibilità legacy, sanitiz
   const sanitized = sanitizeSettings({
     themePalette: 'invalid-theme',
     themeMode: 'sepia',
+    appIconStyle: 'blue-legacy',
     uiGlass: false,
     uiAnimations: false,
     uiTileStagger: false,
@@ -707,6 +710,7 @@ test('impostazioni Aspetto & Stile: default, retrocompatibilità legacy, sanitiz
   });
   assert.equal(sanitized.themePalette, 'monochrome');
   assert.equal(sanitized.themeMode, 'auto');
+  assert.equal(sanitized.appIconStyle, 'auto');
   assert.equal(sanitized.uiGlass, false);
   assert.equal(sanitized.uiAnimations, false);
   assert.equal(sanitized.uiTileStagger, false);
@@ -716,6 +720,7 @@ test('impostazioni Aspetto & Stile: default, retrocompatibilità legacy, sanitiz
   const customSettings = sanitizeSettings({
     themePalette: 'titanium-gold',
     themeMode: 'dark',
+    appIconStyle: 'titanium-gold',
     uiGlass: false,
     uiAnimations: true,
     uiTileStagger: false,
@@ -727,6 +732,7 @@ test('impostazioni Aspetto & Stile: default, retrocompatibilità legacy, sanitiz
   const restored = sanitizeSettings(unlocked.data.settings);
   assert.equal(restored.themePalette, 'titanium-gold');
   assert.equal(restored.themeMode, 'dark');
+  assert.equal(restored.appIconStyle, 'titanium-gold');
   assert.equal(restored.uiGlass, false);
   assert.equal(restored.uiAnimations, true);
   assert.equal(restored.uiTileStagger, false);

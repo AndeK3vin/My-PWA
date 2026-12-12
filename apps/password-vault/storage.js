@@ -21,6 +21,14 @@ export const VALID_THEME_PALETTES = [
 
 export const VALID_THEME_MODES = ['auto', 'dark', 'light'];
 
+export const VALID_APP_ICON_STYLES = [
+  'auto',
+  'monochrome',
+  'titanium-gold',
+  'obsidian-emerald',
+  'graphite-indigo',
+];
+
 export const DEFAULT_SETTINGS = {
   backgroundLockSeconds: 30,
   inactivityLockMinutes: 2,
@@ -33,6 +41,7 @@ export const DEFAULT_SETTINGS = {
   autoWipeMaxAttempts: 10,
   themePalette: 'monochrome',
   themeMode: 'auto',
+  appIconStyle: 'auto',
   uiGlass: true,
   uiAnimations: true,
   uiTileStagger: true,
@@ -179,6 +188,9 @@ export function sanitizeSettings(raw) {
     themeMode: VALID_THEME_MODES.includes(src.themeMode)
       ? src.themeMode
       : DEFAULT_SETTINGS.themeMode,
+    appIconStyle: VALID_APP_ICON_STYLES.includes(src.appIconStyle)
+      ? src.appIconStyle
+      : DEFAULT_SETTINGS.appIconStyle,
     uiGlass: src.uiGlass === undefined ? DEFAULT_SETTINGS.uiGlass : Boolean(src.uiGlass),
     uiAnimations:
       src.uiAnimations === undefined ? DEFAULT_SETTINGS.uiAnimations : Boolean(src.uiAnimations),
