@@ -56,7 +56,7 @@ import {
   shouldAutoWipeVault,
 } from './storage.js';
 
-const APP_VERSION = 'v1.10.0';
+const APP_VERSION = 'v1.10.1';
 const PROTECTED_CATEGORY = 'Varie';
 const PREDEFINED_CATEGORY_SET = new Set(DEFAULT_CATEGORIES);
 
@@ -3836,6 +3836,14 @@ function bindEvents() {
   $('dashboard-duplicates-pill').addEventListener('click', () => {
     state.activeFilter = 'DUPLICATES';
     renderMainView();
+  });
+
+  $('btn-dashboard-add-cat').addEventListener('click', () => {
+    openCategoryEditorModal({
+      onSaved: () => {
+        renderMainView({ animateStagger: true });
+      },
+    });
   });
 
   // Barra Trova
