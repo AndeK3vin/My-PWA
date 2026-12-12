@@ -1,6 +1,6 @@
 // PW Vault — Service Worker 100% offline
 // Incrementare CACHE_NAME a ogni modifica pubblicata per attivare il banner di aggiornamento su iPhone.
-const CACHE_NAME = 'pw-vault-v1.3.0';
+const CACHE_NAME = 'pw-vault-v1.4.0';
 
 const ASSETS = [
   './',

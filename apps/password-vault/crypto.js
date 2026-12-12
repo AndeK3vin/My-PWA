@@ -12,7 +12,7 @@
 
 export const VAULT_APP_ID = 'pw-vault';
 export const VAULT_FORMAT_VERSION = 1;
-export const VAULT_SCHEMA_VERSION = 2;
+export const VAULT_SCHEMA_VERSION = 3;
 export const DEFAULT_PBKDF2_ITERATIONS = 600000;
 export const MIN_PBKDF2_ITERATIONS = 100000;
 export const PASSWORD_SLOT_TYPE = 'pbkdf2-aes-gcm';
@@ -154,12 +154,29 @@ export function createEmptyVaultData(settings = null) {
   return {
     schemaVersion: VAULT_SCHEMA_VERSION,
     categories: [...DEFAULT_CATEGORIES],
+    quickEmails: [],
     entries: [],
     settings: settings && typeof settings === 'object' ? { ...settings } : null,
   };
 }
 
-export function normalizeEntry(raw) {
+export function normalizeQuickEmails(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const seen = new Set();
+  const result = [];
+  for (const item of rawList) {
+    const clean = String(item ?? '').trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      result.push(clean);
+    }
+  }
+  return result;
+}
+
+export function normalizeAccount(raw, fallbackId = null) {
   const now = new Date().toISOString();
   const customFields = Array.isArray(raw?.customFields)
     ? raw.customFields
@@ -174,17 +191,62 @@ export function normalizeEntry(raw) {
     : [];
 
   return {
-    id: typeof raw?.id === 'string' && raw.id.trim() ? raw.id : generateId(),
-    title: String(raw?.title ?? '').trim(),
-    category: String(raw?.category ?? 'Altro').trim() || 'Altro',
+    id: typeof raw?.id === 'string' && raw.id.trim() ? raw.id : fallbackId || generateId(),
+    label: String(raw?.label ?? '').trim(),
+    email: String(raw?.email ?? '').trim(),
     username: String(raw?.username ?? ''),
     password: String(raw?.password ?? ''),
-    url: String(raw?.url ?? '').trim(),
     notes: String(raw?.notes ?? ''),
-    favorite: Boolean(raw?.favorite),
     customFields,
     createdAt: typeof raw?.createdAt === 'string' && raw.createdAt ? raw.createdAt : now,
     updatedAt: typeof raw?.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : now,
+  };
+}
+
+export function normalizeEntry(raw) {
+  const now = new Date().toISOString();
+  const id = typeof raw?.id === 'string' && raw.id.trim() ? raw.id : generateId();
+  const createdAt = typeof raw?.createdAt === 'string' && raw.createdAt ? raw.createdAt : now;
+  const updatedAt = typeof raw?.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : now;
+
+  let accounts;
+  if (Array.isArray(raw?.accounts) && raw.accounts.length > 0) {
+    accounts = raw.accounts.map((acc, idx) => normalizeAccount(acc, `${id}-acc-${idx + 1}`));
+  } else {
+    // Migrazione automatica e retrocompatibile da schema v1/v2 (voce piatta -> multi-account)
+    let migratedEmail = String(raw?.email ?? '').trim();
+    let migratedUsername = String(raw?.username ?? '');
+    if (raw?.email === undefined && typeof raw?.username === 'string' && raw.username.trim().includes('@')) {
+      migratedEmail = raw.username.trim();
+      migratedUsername = '';
+    }
+    accounts = [
+      normalizeAccount(
+        {
+          id: `${id}-acc-1`,
+          label: '',
+          email: migratedEmail,
+          username: migratedUsername,
+          password: raw?.password ?? '',
+          notes: raw?.notes ?? '',
+          customFields: raw?.customFields,
+          createdAt,
+          updatedAt,
+        },
+        `${id}-acc-1`
+      ),
+    ];
+  }
+
+  return {
+    id,
+    title: String(raw?.title ?? '').trim(),
+    category: String(raw?.category ?? 'Altro').trim() || 'Altro',
+    url: String(raw?.url ?? '').trim(),
+    favorite: Boolean(raw?.favorite),
+    accounts,
+    createdAt,
+    updatedAt,
   };
 }
 
@@ -217,6 +279,7 @@ export function normalizeVaultData(raw) {
   return {
     schemaVersion: VAULT_SCHEMA_VERSION,
     categories: Array.from(categorySet),
+    quickEmails: normalizeQuickEmails(raw.quickEmails),
     entries,
     // Retrocompatibile con schema v1 (dove `settings` non era presente nel payload cifrato)
     settings: raw.settings && typeof raw.settings === 'object' ? { ...raw.settings } : null,
@@ -711,6 +774,18 @@ export function mergeVaultData(currentData, importedData, options = {}) {
     }
   }
 
+  const quickEmailsList = [...base.quickEmails];
+  const quickEmailKeys = new Set(quickEmailsList.map((e) => e.toLowerCase()));
+  let quickEmailsAdded = 0;
+  for (const email of incoming.quickEmails) {
+    const key = email.toLowerCase();
+    if (!quickEmailKeys.has(key)) {
+      quickEmailKeys.add(key);
+      quickEmailsList.push(email);
+      quickEmailsAdded += 1;
+    }
+  }
+
   const entryMap = new Map();
   for (const entry of base.entries) {
     entryMap.set(entry.id, entry);
@@ -728,8 +803,45 @@ export function mergeVaultData(currentData, importedData, options = {}) {
     } else {
       const existingTime = Date.parse(existing.updatedAt) || 0;
       const incomingTime = Date.parse(incEntry.updatedAt) || 0;
-      if (incomingTime > existingTime) {
-        entryMap.set(incEntry.id, incEntry);
+      const metaChanged = incomingTime > existingTime;
+
+      // Merge granulare per singolo account dentro lo stesso servizio
+      const accMap = new Map(existing.accounts.map((a) => [a.id, a]));
+      let accountsChanged = false;
+      for (const incAcc of incEntry.accounts) {
+        const curAcc = accMap.get(incAcc.id);
+        if (!curAcc) {
+          accMap.set(incAcc.id, incAcc);
+          accountsChanged = true;
+        } else {
+          const curAccTime = Date.parse(curAcc.updatedAt) || 0;
+          const incAccTime = Date.parse(incAcc.updatedAt) || 0;
+          if (incAccTime > curAccTime) {
+            accMap.set(incAcc.id, incAcc);
+            accountsChanged = true;
+          }
+        }
+      }
+
+      if (metaChanged || accountsChanged) {
+        const mergedAccounts = Array.from(accMap.values());
+        let maxTime = Math.max(existingTime, incomingTime);
+        let latestUpdatedAt =
+          incomingTime > existingTime ? incEntry.updatedAt : existing.updatedAt;
+        for (const acc of mergedAccounts) {
+          const t = Date.parse(acc.updatedAt) || 0;
+          if (t > maxTime) {
+            maxTime = t;
+            latestUpdatedAt = acc.updatedAt;
+          }
+        }
+
+        const metaSource = metaChanged ? incEntry : existing;
+        entryMap.set(incEntry.id, {
+          ...metaSource,
+          accounts: mergedAccounts,
+          updatedAt: latestUpdatedAt,
+        });
         updated += 1;
       } else {
         unchanged += 1;
@@ -747,6 +859,7 @@ export function mergeVaultData(currentData, importedData, options = {}) {
   const merged = normalizeVaultData({
     schemaVersion: VAULT_SCHEMA_VERSION,
     categories: Array.from(categorySet),
+    quickEmails: quickEmailsList,
     entries: Array.from(entryMap.values()),
     settings: mergedSettings,
   });
@@ -758,24 +871,46 @@ export function mergeVaultData(currentData, importedData, options = {}) {
       updated,
       unchanged,
       categoriesAdded,
+      quickEmailsAdded,
       settingsApplied: Boolean(applyImportedSettings && incoming.settings),
     },
   };
 }
 
 /**
- * Individua le password non vuote riutilizzate in 2 o più voci.
- * Restituisce una Map: password -> array di entry che la condividono.
+ * Individua le password non vuote riutilizzate in 2 o più account/voci.
+ * Restituisce una Map: password -> array di { entryId, entryTitle, accountId, accountLabel, accountIndex }.
  */
 export function findDuplicatePasswords(entries) {
   const byPassword = new Map();
   for (const entry of entries) {
-    if (!entry || typeof entry.password !== 'string' || entry.password.length === 0) {
-      continue;
+    if (!entry) continue;
+    if (Array.isArray(entry.accounts)) {
+      entry.accounts.forEach((account, accountIndex) => {
+        if (!account || typeof account.password !== 'string' || account.password.length === 0) {
+          return;
+        }
+        const list = byPassword.get(account.password) || [];
+        list.push({
+          entryId: entry.id,
+          entryTitle: entry.title,
+          accountId: account.id,
+          accountLabel: account.label || '',
+          accountIndex,
+        });
+        byPassword.set(account.password, list);
+      });
+    } else if (typeof entry.password === 'string' && entry.password.length > 0) {
+      const list = byPassword.get(entry.password) || [];
+      list.push({
+        entryId: entry.id,
+        entryTitle: entry.title,
+        accountId: entry.id,
+        accountLabel: '',
+        accountIndex: 0,
+      });
+      byPassword.set(entry.password, list);
     }
-    const list = byPassword.get(entry.password) || [];
-    list.push(entry);
-    byPassword.set(entry.password, list);
   }
 
   const duplicates = new Map();

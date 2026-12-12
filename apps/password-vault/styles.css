@@ -506,6 +506,101 @@ body {
   border-color: rgba(255, 149, 0, 0.35);
 }
 
+.tag-accent {
+  background: rgba(0, 122, 255, 0.12);
+  color: var(--accent);
+  border-color: rgba(0, 122, 255, 0.3);
+}
+
+/* Barra pillole multi-account nella scheda dettaglio */
+.accounts-bar {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 0;
+  scrollbar-width: none;
+}
+
+.accounts-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.account-pill {
+  flex: 0 0 auto;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-size: 0.88rem;
+  font-weight: 500;
+  min-height: 36px;
+  cursor: pointer;
+}
+
+.account-pill.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.account-pill-add {
+  flex: 0 0 auto;
+  border: 1px dashed var(--accent);
+  background: transparent;
+  color: var(--accent);
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  min-height: 36px;
+  cursor: pointer;
+}
+
+/* Pillole selezione rapida email nell'editor */
+.quick-emails-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.quick-email-chip {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 6px 11px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.quick-email-chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.btn-inline-link {
+  align-self: flex-start;
+  background: transparent;
+  border: none;
+  padding: 2px 0;
+  color: var(--accent);
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.danger-zone-inline {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 .star-mark {
   color: #ff9f0a;
   font-size: 0.95rem;

@@ -112,7 +112,7 @@
         Importa da backup (.vault.json)
       </button>
 
-      <p class="version-footnote">PW Vault <span class="app-version">v1.3.0</span> · 100% locale e offline</p>
+      <p class="version-footnote">PW Vault <span class="app-version">v1.4.0</span> · 100% locale e offline</p>
     </div>
   </section>
 
@@ -156,7 +156,7 @@
         </button>
       </form>
 
-      <p class="version-footnote">PW Vault <span class="app-version">v1.3.0</span> · Cifratura AES-256-GCM</p>
+      <p class="version-footnote">PW Vault <span class="app-version">v1.4.0</span> · Cifratura AES-256-GCM</p>
     </div>
   </section>
 
@@ -166,7 +166,7 @@
       <div class="header-top">
         <div class="brand-group">
           <h1 class="brand-title">PW Vault</h1>
-          <span class="version-pill app-version">v1.3.0</span>
+          <span class="version-pill app-version">v1.4.0</span>
         </div>
 
         <div class="header-actions">
@@ -243,6 +243,8 @@
         <p id="detail-updated" class="muted small-text"></p>
       </div>
 
+      <div id="detail-accounts-bar" class="accounts-bar"></div>
+
       <div id="detail-duplicate-box" class="info-box warning hidden"></div>
 
       <div id="detail-fields" class="card stack-sm"></div>
@@ -250,6 +252,9 @@
       <div class="danger-zone-inline">
         <button id="detail-delete-btn" type="button" class="btn btn-danger-outline btn-full">
           Elimina voce
+        </button>
+        <button id="detail-delete-service-btn" type="button" class="btn btn-danger-outline btn-full hidden">
+          Elimina intero servizio
         </button>
       </div>
     </main>
@@ -265,68 +270,93 @@
 
     <main class="main-content">
       <form id="editor-form" class="card stack" autocomplete="off">
+        <div id="editor-service-banner" class="info-box hidden"></div>
+
+        <div id="editor-service-fields" class="stack">
+          <label class="field">
+            <span>Titolo / Servizio <span class="req-star" aria-hidden="true">*</span></span>
+            <input id="entry-title" type="text" required placeholder="es. Email personale, Banca, Wi-Fi casa" />
+          </label>
+
+          <div class="field">
+            <span>Categoria</span>
+            <div class="input-row">
+              <select id="entry-category"></select>
+              <button id="btn-quick-add-cat" type="button" class="btn btn-secondary btn-compact">+ Categoria</button>
+            </div>
+            <div id="quick-cat-row" class="input-row hidden">
+              <input id="quick-cat-input" type="text" placeholder="Nome nuova categoria" />
+              <button id="quick-cat-confirm" type="button" class="btn btn-primary btn-compact">Aggiungi</button>
+            </div>
+          </div>
+
+          <label class="checkbox-row">
+            <input id="entry-favorite" type="checkbox" />
+            <span>Segna come Preferito (in cima alla lista)</span>
+          </label>
+
+          <label class="field">
+            <span>URL</span>
+            <input
+              id="entry-url"
+              type="url"
+              autocorrect="off"
+              autocapitalize="off"
+              spellcheck="false"
+              placeholder="https://..."
+            />
+          </label>
+        </div>
+
         <label class="field">
-          <span>Titolo / Servizio <span class="req-star" aria-hidden="true">*</span></span>
-          <input id="entry-title" type="text" required placeholder="es. Email personale, Banca, Wi-Fi casa" />
+          <span>Titolo / Etichetta account</span>
+          <input
+            id="entry-account-label"
+            type="text"
+            placeholder="es. Personale, Lavoro, Gmail 1 (facoltativo)"
+          />
         </label>
 
         <div class="field">
-          <span>Categoria</span>
-          <div class="input-row">
-            <select id="entry-category"></select>
-            <button id="btn-quick-add-cat" type="button" class="btn btn-secondary btn-compact">+ Categoria</button>
-          </div>
-          <div id="quick-cat-row" class="input-row hidden">
-            <input id="quick-cat-input" type="text" placeholder="Nome nuova categoria" />
-            <button id="quick-cat-confirm" type="button" class="btn btn-primary btn-compact">Aggiungi</button>
-          </div>
-        </div>
-
-        <label class="checkbox-row">
-          <input id="entry-favorite" type="checkbox" />
-          <span>Segna come Preferito (in cima alla lista)</span>
-        </label>
-
-        <label class="field">
-          <span>Username / Email <span class="req-star" aria-hidden="true">*</span></span>
+          <span>Email</span>
           <input
-            id="entry-username"
-            type="text"
-            required
+            id="entry-email"
+            type="email"
             autocorrect="off"
             autocapitalize="off"
             spellcheck="false"
             placeholder="nome@esempio.it"
           />
+          <div id="quick-emails-bar" class="quick-emails-bar hidden"></div>
+          <button id="btn-save-quick-email" type="button" class="btn-inline-link hidden">+ Salva questa email tra le rapide</button>
+        </div>
+
+        <label class="field">
+          <span>Username</span>
+          <input
+            id="entry-username"
+            type="text"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+            placeholder="es. nomeutente o codice cliente"
+          />
         </label>
 
         <label class="field">
-          <span>Password <span class="req-star" aria-hidden="true">*</span></span>
+          <span>Password</span>
           <div class="input-row">
             <input
               id="entry-password"
               type="password"
-              required
               autocomplete="new-password"
               autocorrect="off"
               autocapitalize="off"
               spellcheck="false"
-              placeholder="Inserisci la tua password"
+              placeholder="Inserisci la password"
             />
             <button type="button" class="btn-icon toggle-vis" data-target="entry-password" aria-label="Mostra o nascondi password">👁</button>
           </div>
-        </label>
-
-        <label class="field">
-          <span>URL</span>
-          <input
-            id="entry-url"
-            type="url"
-            autocorrect="off"
-            autocapitalize="off"
-            spellcheck="false"
-            placeholder="https://..."
-          />
         </label>
 
         <label class="field">
@@ -358,7 +388,7 @@
     <header class="sticky-header sub-header">
       <button id="settings-back" type="button" class="btn-text">← Indietro</button>
       <h2 class="sub-title">Impostazioni &amp; Backup</h2>
-      <span class="version-pill app-version">v1.3.0</span>
+      <span class="version-pill app-version">v1.4.0</span>
     </header>
 
     <main class="main-content stack">
@@ -461,6 +491,26 @@
         <div id="settings-categories-list" class="cat-manage-list"></div>
       </section>
 
+      <!-- Gestione Email rapide -->
+      <section class="card stack-sm">
+        <h3>Email rapide (selezione 1-tap)</h3>
+        <p class="muted small-text">
+          Le email salvate qui compaiono come pillole rapide sotto al campo Email quando crei una voce. Sono cifrate dentro il vault e incluse nei backup.
+        </p>
+        <div class="input-row">
+          <input
+            id="new-quick-email-input"
+            type="email"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+            placeholder="es. tua.email@gmail.com"
+          />
+          <button id="btn-add-quick-email" type="button" class="btn btn-secondary btn-compact">Aggiungi</button>
+        </div>
+        <div id="settings-quick-emails-list" class="cat-manage-list"></div>
+      </section>
+
       <!-- Cambio Master Password -->
       <section class="card stack-sm">
         <h3>Cambia Master Password</h3>
@@ -503,7 +553,7 @@
       <section class="card stack-sm">
         <h3>Aggiornamento applicazione</h3>
         <p class="muted small-text">
-          Versione installata: <strong class="app-version">v1.3.0</strong>. Controlla manualmente se è presente una versione più recente su GitHub Pages (i tuoi dati locali restano intatti).
+          Versione installata: <strong class="app-version">v1.4.0</strong>. Controlla manualmente se è presente una versione più recente su GitHub Pages (i tuoi dati locali restano intatti).
         </p>
         <button id="btn-check-update" type="button" class="btn btn-secondary btn-full">
           Controlla aggiornamenti
@@ -522,7 +572,7 @@
       </section>
 
       <p class="version-footnote">
-        PW Vault <span class="app-version">v1.3.0</span> · PBKDF2-SHA256 (600.000) + AES-256-GCM
+        PW Vault <span class="app-version">v1.4.0</span> · PBKDF2-SHA256 (600.000) + AES-256-GCM
       </p>
     </main>
   </section>

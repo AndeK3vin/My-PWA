@@ -53,7 +53,8 @@ test('creazione, cifratura e sblocco con default 600.000 iterazioni', async () =
   assert.equal(unlocked.dekKey.extractable, false);
   assert.equal(unlocked.data.entries.length, 1);
   assert.equal(unlocked.data.entries[0].title, 'Email Test');
-  assert.equal(unlocked.data.entries[0].customFields[0].value, '9999');
+  assert.equal(unlocked.data.entries[0].accounts[0].email, 'utente@esempio.test');
+  assert.equal(unlocked.data.entries[0].accounts[0].customFields[0].value, '9999');
 });
 
 test('Master Password errata rifiutata con errore INVALID_PASSWORD', async () => {
@@ -192,6 +193,7 @@ test('mergeVaultData unisce voci per id e mantiene la più recente', () => {
     updated: 1,
     unchanged: 1,
     categoriesAdded: 1,
+    quickEmailsAdded: 0,
     settingsApplied: false,
   });
   assert.equal(data.entries.length, 3);
@@ -381,11 +383,11 @@ test('slot Face ID (WebAuthn PRF): aggiunta, sblocco, segreto errato, rimozione 
   // Sblocco tramite PRF secret corretto
   const unlockedByPrf = await unlockVaultWithPrfSecret(withFaceId, prfSecret, 'andek3vin.github.io');
   assert.equal(unlockedByPrf.dekKey.extractable, false);
-  assert.equal(unlockedByPrf.data.entries[0].password, 'SecretBioPassword!');
+  assert.equal(unlockedByPrf.data.entries[0].accounts[0].password, 'SecretBioPassword!');
 
   // Sblocco tramite Master Password continua a funzionare identico
   const unlockedByMaster = await unlockVault(withFaceId, 'MasterBio!2026');
-  assert.equal(unlockedByMaster.data.entries[0].password, 'SecretBioPassword!');
+  assert.equal(unlockedByMaster.data.entries[0].accounts[0].password, 'SecretBioPassword!');
 
   // Segreto PRF errato rifiutato
   await assert.rejects(
@@ -420,4 +422,146 @@ test('auto-distruzione locale: disattiva di default, scatta alla soglia, clamp m
   const legacy = sanitizeSettings({ backgroundLockSeconds: 45 });
   assert.equal(legacy.autoWipeEnabled, false);
   assert.equal(legacy.autoWipeMaxAttempts, 10);
+});
+
+test('migrazione v1/v2 -> v3: separa email da username con ID account deterministico', async () => {
+  const legacyData = {
+    schemaVersion: 2,
+    categories: ['Email', 'Lavoro', 'Altro'],
+    entries: [
+      {
+        id: 'old-mail',
+        title: 'Gmail Vecchio',
+        category: 'Email',
+        username: 'mario@esempio.test',
+        password: 'pw1',
+        updatedAt: '2026-02-01T10:00:00.000Z',
+      },
+      {
+        id: 'old-user',
+        title: 'Router Casa',
+        category: 'Lavoro',
+        username: 'admin',
+        password: 'pw2',
+        updatedAt: '2026-02-01T10:00:00.000Z',
+      },
+    ],
+  };
+
+  const { envelope } = await createEncryptedVault('Migrate!1', legacyData, FAST_OPTS);
+  const unlocked = await unlockVault(envelope, 'Migrate!1');
+
+  const mailEntry = unlocked.data.entries.find((e) => e.id === 'old-mail');
+  assert.equal(mailEntry.accounts.length, 1);
+  assert.equal(mailEntry.accounts[0].id, 'old-mail-acc-1');
+  assert.equal(mailEntry.accounts[0].email, 'mario@esempio.test');
+  assert.equal(mailEntry.accounts[0].username, '');
+
+  const userEntry = unlocked.data.entries.find((e) => e.id === 'old-user');
+  assert.equal(userEntry.accounts.length, 1);
+  assert.equal(userEntry.accounts[0].id, 'old-user-acc-1');
+  assert.equal(userEntry.accounts[0].email, '');
+  assert.equal(userEntry.accounts[0].username, 'admin');
+});
+
+test('multi-account: merge granulare per singolo account e rilevamento duplicati', () => {
+  const current = {
+    schemaVersion: 3,
+    categories: ['Email', 'Altro'],
+    entries: [
+      {
+        id: 'gmail-svc',
+        title: 'Gmail',
+        category: 'Email',
+        updatedAt: '2026-05-01T10:00:00.000Z',
+        accounts: [
+          {
+            id: 'acc-1',
+            label: 'Personale',
+            email: 'p@esempio.test',
+            password: 'same-password',
+            updatedAt: '2026-06-10T10:00:00.000Z',
+          },
+          {
+            id: 'acc-2',
+            label: 'Lavoro',
+            email: 'l@esempio.test',
+            password: 'old-work-pw',
+            updatedAt: '2026-05-01T10:00:00.000Z',
+          },
+        ],
+      },
+    ],
+  };
+
+  const imported = {
+    schemaVersion: 3,
+    categories: ['Email', 'Altro'],
+    entries: [
+      {
+        id: 'gmail-svc',
+        title: 'Gmail',
+        category: 'Email',
+        updatedAt: '2026-06-05T10:00:00.000Z',
+        accounts: [
+          {
+            id: 'acc-1',
+            label: 'Personale Vecchio',
+            email: 'p@esempio.test',
+            password: 'old-personal-pw',
+            updatedAt: '2026-05-01T10:00:00.000Z',
+          },
+          {
+            id: 'acc-2',
+            label: 'Lavoro Aggiornato',
+            email: 'l@esempio.test',
+            password: 'same-password',
+            updatedAt: '2026-06-11T10:00:00.000Z',
+          },
+          {
+            id: 'acc-3',
+            label: 'Secondaria',
+            email: 's@esempio.test',
+            password: 'unique-pw',
+            updatedAt: '2026-06-11T10:00:00.000Z',
+          },
+        ],
+      },
+    ],
+  };
+
+  const { data, stats } = mergeVaultData(current, imported);
+  assert.equal(stats.updated, 1);
+  assert.equal(data.entries[0].accounts.length, 3);
+
+  const accById = new Map(data.entries[0].accounts.map((a) => [a.id, a]));
+  assert.equal(accById.get('acc-1').label, 'Personale');
+  assert.equal(accById.get('acc-2').label, 'Lavoro Aggiornato');
+  assert.equal(accById.get('acc-3').label, 'Secondaria');
+
+  const dups = findDuplicatePasswords(data.entries);
+  assert.equal(dups.size, 1);
+  assert.equal(dups.get('same-password').length, 2);
+});
+
+test('quickEmails cifrate nel backup e unite senza duplicati case-insensitive', async () => {
+  const dataA = createEmptyVaultData();
+  dataA.quickEmails = ['Nome@Esempio.test', 'lavoro@esempio.test'];
+
+  const { envelope } = await createEncryptedVault('QuickMail!1', dataA, FAST_OPTS);
+  const serialized = serializeEnvelope(envelope);
+  assert.equal(serialized.includes('Nome@Esempio.test'), false);
+
+  const unlocked = await unlockVault(parseAndValidateEnvelope(serialized), 'QuickMail!1');
+  assert.deepEqual(unlocked.data.quickEmails, ['Nome@Esempio.test', 'lavoro@esempio.test']);
+
+  const dataB = createEmptyVaultData();
+  dataB.quickEmails = ['nome@esempio.test', 'terza@esempio.test'];
+  const merged = mergeVaultData(unlocked.data, dataB);
+  assert.equal(merged.stats.quickEmailsAdded, 1);
+  assert.deepEqual(merged.data.quickEmails, [
+    'Nome@Esempio.test',
+    'lavoro@esempio.test',
+    'terza@esempio.test',
+  ]);
 });

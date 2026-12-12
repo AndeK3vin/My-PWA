@@ -14,6 +14,7 @@ import {
   findDuplicatePasswords,
   generateId,
   normalizeEntry,
+  normalizeAccount,
 } from './crypto.js';
 
 import {
@@ -43,7 +44,7 @@ import {
   shouldAutoWipeVault,
 } from './storage.js';
 
-const APP_VERSION = 'v1.3.0';
+const APP_VERSION = 'v1.4.0';
 const PROTECTED_CATEGORY = 'Altro';
 
 // Stato applicativo (i dati decifrati e la DEK vivono SOLO qui in RAM e vengono azzerati al blocco)
@@ -57,7 +58,10 @@ const state = {
 
   currentView: 'loading',
   selectedEntryId: null,
+  selectedAccountId: null,
+  editorMode: 'new-entry', // 'new-entry' | 'edit-account' | 'add-account'
   editingEntryId: null,
+  editingAccountId: null,
   searchQuery: '',
   activeFilter: 'ALL', // 'ALL' | 'FAVORITES' | 'DUPLICATES' | <nome categoria>
 
@@ -160,7 +164,9 @@ function lockVault(reasonMessage = null) {
   state.dekKey = null;
   state.vaultData = null;
   state.selectedEntryId = null;
+  state.selectedAccountId = null;
   state.editingEntryId = null;
+  state.editingAccountId = null;
   state.hiddenAtMs = null;
 
   clearTimeout(state.inactivityTimerId);
@@ -581,6 +587,20 @@ function renderMainView() {
   renderEntriesList();
 }
 
+function getAccountDisplayLabel(account, index) {
+  return account.label || account.email || account.username || `Account ${index + 1}`;
+}
+
+function getEntryAccountSummary(entry) {
+  if (!entry.accounts || entry.accounts.length === 0) return '';
+  if (entry.accounts.length === 1) {
+    const a = entry.accounts[0];
+    if (a.email && a.username) return `${a.email} · ${a.username}`;
+    return a.email || a.username || a.label || '';
+  }
+  return entry.accounts.map((a, idx) => getAccountDisplayLabel(a, idx)).join(' · ');
+}
+
 function renderCategoryChips() {
   const container = $('category-chips');
   container.replaceChildren();
@@ -589,7 +609,7 @@ function renderCategoryChips() {
   const duplicatesMap = getDuplicateMap();
   const duplicateEntryIds = new Set();
   for (const list of duplicatesMap.values()) {
-    for (const item of list) duplicateEntryIds.add(item.id);
+    for (const item of list) duplicateEntryIds.add(item.entryId);
   }
 
   const favCount = entries.filter((e) => e.favorite).length;
@@ -630,20 +650,30 @@ function renderCategoryChips() {
   }
 }
 
+function accountMatchesSearch(account, q) {
+  if (
+    account.label.toLowerCase().includes(q) ||
+    account.email.toLowerCase().includes(q) ||
+    account.username.toLowerCase().includes(q) ||
+    account.notes.toLowerCase().includes(q)
+  ) {
+    return true;
+  }
+  return account.customFields.some(
+    (f) => f.label.toLowerCase().includes(q) || (!f.secret && f.value.toLowerCase().includes(q))
+  );
+}
+
 function entryMatchesSearch(entry, query) {
   if (!query) return true;
   const q = query.toLowerCase();
   const inBase =
     entry.title.toLowerCase().includes(q) ||
     entry.category.toLowerCase().includes(q) ||
-    entry.username.toLowerCase().includes(q) ||
-    entry.url.toLowerCase().includes(q) ||
-    entry.notes.toLowerCase().includes(q);
+    entry.url.toLowerCase().includes(q);
   if (inBase) return true;
 
-  return entry.customFields.some(
-    (f) => f.label.toLowerCase().includes(q) || (!f.secret && f.value.toLowerCase().includes(q))
-  );
+  return entry.accounts.some((acc) => accountMatchesSearch(acc, q));
 }
 
 function renderEntriesList() {
@@ -658,7 +688,7 @@ function renderEntriesList() {
   let filtered = state.vaultData.entries.filter((entry) => {
     if (state.activeFilter === 'FAVORITES' && !entry.favorite) return false;
     if (state.activeFilter === 'DUPLICATES') {
-      if (!entry.password || !duplicatesMap.has(entry.password)) return false;
+      if (!entry.accounts.some((a) => a.password && duplicatesMap.has(a.password))) return false;
     } else if (state.activeFilter !== 'ALL' && state.activeFilter !== 'FAVORITES') {
       if (entry.category !== state.activeFilter) return false;
     }
@@ -693,12 +723,20 @@ function renderEntriesList() {
   emptyEl.classList.add('hidden');
 
   for (const entry of filtered) {
-    const isDuplicate = Boolean(entry.password && duplicatesMap.has(entry.password));
+    const isDuplicate = entry.accounts.some((a) => a.password && duplicatesMap.has(a.password));
+    const qLower = query.toLowerCase();
 
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'entry-card';
-    card.addEventListener('click', () => openDetailView(entry.id));
+    card.addEventListener('click', () => {
+      let preferredAccId = null;
+      if (qLower) {
+        const matched = entry.accounts.find((acc) => accountMatchesSearch(acc, qLower));
+        if (matched) preferredAccId = matched.id;
+      }
+      openDetailView(entry.id, preferredAccId);
+    });
 
     const avatar = document.createElement('div');
     avatar.className = 'entry-avatar';
@@ -725,10 +763,11 @@ function renderEntriesList() {
 
     body.appendChild(topRow);
 
-    if (entry.username) {
+    const summaryText = getEntryAccountSummary(entry);
+    if (summaryText) {
       const userEl = document.createElement('div');
       userEl.className = 'entry-user';
-      userEl.textContent = entry.username;
+      userEl.textContent = summaryText;
       body.appendChild(userEl);
     }
 
@@ -739,6 +778,13 @@ function renderEntriesList() {
     catTag.className = 'tag';
     catTag.textContent = entry.category;
     meta.appendChild(catTag);
+
+    if (entry.accounts.length > 1) {
+      const accTag = document.createElement('span');
+      accTag.className = 'tag tag-accent';
+      accTag.textContent = `${entry.accounts.length} account`;
+      meta.appendChild(accTag);
+    }
 
     if (isDuplicate) {
       const dupTag = document.createElement('span');
@@ -829,24 +875,68 @@ function createDetailRow({ label, value, secret = false, copyable = false, isUrl
   return row;
 }
 
-function openDetailView(entryId) {
+function openDetailView(entryId, preferredAccountId = null) {
   const entry = state.vaultData.entries.find((e) => e.id === entryId);
-  if (!entry) return;
+  if (!entry || !entry.accounts || entry.accounts.length === 0) return;
+
+  let account = null;
+  if (preferredAccountId) {
+    account = entry.accounts.find((a) => a.id === preferredAccountId) || null;
+  }
+  if (!account && state.selectedEntryId === entryId && state.selectedAccountId) {
+    account = entry.accounts.find((a) => a.id === state.selectedAccountId) || null;
+  }
+  if (!account) {
+    account = entry.accounts[0];
+  }
 
   state.selectedEntryId = entryId;
+  state.selectedAccountId = account.id;
+
   $('detail-title').textContent = entry.title;
   $('detail-category').textContent = entry.category;
-  $('detail-updated').textContent = `Aggiornata il ${formatDateTime(entry.updatedAt)}`;
+  $('detail-updated').textContent = `Aggiornata il ${formatDateTime(account.updatedAt)}`;
   $('detail-fav-btn').textContent = entry.favorite ? '★' : '☆';
 
-  // Controllo password duplicata
+  // Barra multi-account (pillole switch rapido + aggiungi account)
+  const accountsBar = $('detail-accounts-bar');
+  accountsBar.replaceChildren();
+  if (entry.accounts.length > 1) {
+    entry.accounts.forEach((acc, idx) => {
+      const pill = document.createElement('button');
+      pill.type = 'button';
+      pill.className = 'account-pill';
+      if (acc.id === account.id) pill.classList.add('active');
+      pill.textContent = getAccountDisplayLabel(acc, idx);
+      pill.addEventListener('click', () => openDetailView(entry.id, acc.id));
+      accountsBar.appendChild(pill);
+    });
+  }
+
+  const addAccBtn = document.createElement('button');
+  addAccBtn.type = 'button';
+  addAccBtn.className = 'account-pill-add';
+  addAccBtn.textContent =
+    entry.accounts.length > 1 ? '+ Account' : '+ Aggiungi altro account a questo servizio';
+  addAccBtn.addEventListener('click', () => openEditorView('add-account', entry.id));
+  accountsBar.appendChild(addAccBtn);
+
+  // Controllo password duplicata sull'account selezionato
   const dupBox = $('detail-duplicate-box');
   const duplicatesMap = getDuplicateMap();
-  const shared = entry.password ? duplicatesMap.get(entry.password) : null;
+  const shared = account.password ? duplicatesMap.get(account.password) : null;
   if (shared && shared.length > 1) {
-    const others = shared.filter((e) => e.id !== entry.id).map((e) => e.title);
-    dupBox.textContent = `Attenzione: questa password è usata anche in: ${others.join(', ')}.`;
-    dupBox.classList.remove('hidden');
+    const others = shared
+      .filter((item) => !(item.entryId === entry.id && item.accountId === account.id))
+      .map((item) =>
+        item.accountLabel ? `${item.entryTitle} (${item.accountLabel})` : item.entryTitle
+      );
+    if (others.length > 0) {
+      dupBox.textContent = `Attenzione: questa password è usata anche in: ${others.join(', ')}.`;
+      dupBox.classList.remove('hidden');
+    } else {
+      dupBox.classList.add('hidden');
+    }
   } else {
     dupBox.classList.add('hidden');
   }
@@ -854,15 +944,27 @@ function openDetailView(entryId) {
   const fieldsContainer = $('detail-fields');
   fieldsContainer.replaceChildren();
 
-  if (entry.username) {
+  if (account.label) {
     fieldsContainer.appendChild(
-      createDetailRow({ label: 'Username / Email', value: entry.username, copyable: true })
+      createDetailRow({ label: 'Titolo / Etichetta account', value: account.label })
     );
   }
 
-  if (entry.password) {
+  if (account.email) {
     fieldsContainer.appendChild(
-      createDetailRow({ label: 'Password', value: entry.password, secret: true, copyable: true })
+      createDetailRow({ label: 'Email', value: account.email, copyable: true })
+    );
+  }
+
+  if (account.username) {
+    fieldsContainer.appendChild(
+      createDetailRow({ label: 'Username', value: account.username, copyable: true })
+    );
+  }
+
+  if (account.password) {
+    fieldsContainer.appendChild(
+      createDetailRow({ label: 'Password', value: account.password, secret: true, copyable: true })
     );
   }
 
@@ -872,13 +974,13 @@ function openDetailView(entryId) {
     );
   }
 
-  if (entry.notes) {
+  if (account.notes) {
     fieldsContainer.appendChild(
-      createDetailRow({ label: 'Note', value: entry.notes, isNotes: true })
+      createDetailRow({ label: 'Note', value: account.notes, isNotes: true })
     );
   }
 
-  for (const cf of entry.customFields) {
+  for (const cf of account.customFields) {
     fieldsContainer.appendChild(
       createDetailRow({
         label: cf.label || 'Campo personalizzato',
@@ -892,16 +994,64 @@ function openDetailView(entryId) {
   if (fieldsContainer.childElementCount === 0) {
     const p = document.createElement('p');
     p.className = 'muted small-text';
-    p.textContent = 'Nessun dettaglio salvato in questa voce.';
+    p.textContent = 'Nessun dettaglio salvato in questo account.';
     fieldsContainer.appendChild(p);
+  }
+
+  const hasMultipleAccounts = entry.accounts.length > 1;
+  $('detail-delete-btn').textContent = hasMultipleAccounts
+    ? 'Elimina questo account'
+    : 'Elimina voce';
+  const delServiceBtn = $('detail-delete-service-btn');
+  delServiceBtn.classList.toggle('hidden', !hasMultipleAccounts);
+  if (hasMultipleAccounts) {
+    delServiceBtn.textContent = `Elimina intero servizio (${entry.accounts.length} account)`;
   }
 
   showView('detail');
 }
 
 /* =========================================================
- * Editor (Aggiungi / Modifica voce + Campi personalizzati)
+ * Editor (Aggiungi / Modifica voce + Multi-account + Email rapide)
  * ========================================================= */
+
+function renderQuickEmailChips() {
+  const bar = $('quick-emails-bar');
+  bar.replaceChildren();
+  const emails = state.vaultData?.quickEmails || [];
+  if (emails.length === 0) {
+    bar.classList.add('hidden');
+    return;
+  }
+
+  const currentLower = $('entry-email').value.trim().toLowerCase();
+  bar.classList.remove('hidden');
+
+  for (const email of emails) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'quick-email-chip';
+    if (currentLower && email.toLowerCase() === currentLower) {
+      chip.classList.add('active');
+    }
+    chip.textContent = email;
+    chip.addEventListener('click', () => {
+      $('entry-email').value = email;
+      renderQuickEmailChips();
+      updateSaveQuickEmailButton();
+    });
+    bar.appendChild(chip);
+  }
+}
+
+function updateSaveQuickEmailButton() {
+  const btn = $('btn-save-quick-email');
+  const val = $('entry-email').value.trim();
+  const emails = state.vaultData?.quickEmails || [];
+  const alreadySaved = emails.some((e) => e.toLowerCase() === val.toLowerCase());
+  const canOffer = val.includes('@') && val.length >= 5 && !alreadySaved;
+  btn.classList.toggle('hidden', !canOffer);
+}
 
 function populateCategorySelect(selectedCategory) {
   const select = $('entry-category');
@@ -964,31 +1114,69 @@ function addCustomFieldRow(field = { id: generateId(), label: '', value: '', sec
   container.appendChild(card);
 }
 
-function openEditorView(entryId = null) {
+function openEditorView(mode = 'new-entry', entryId = null, accountId = null) {
+  state.editorMode = mode;
   state.editingEntryId = entryId;
+  state.editingAccountId = accountId;
+
   $('editor-error').classList.add('hidden');
   $('quick-cat-row').classList.add('hidden');
   $('quick-cat-input').value = '';
   $('custom-fields-list').replaceChildren();
   $('entry-password').type = 'password';
 
-  if (entryId) {
+  const serviceFields = $('editor-service-fields');
+  const serviceBanner = $('editor-service-banner');
+  const titleInput = $('entry-title');
+
+  if (mode === 'add-account') {
     const entry = state.vaultData.entries.find((e) => e.id === entryId);
     if (!entry) return;
-    $('editor-heading').textContent = 'Modifica voce';
-    $('entry-title').value = entry.title;
+    $('editor-heading').textContent = 'Nuovo account';
+    serviceFields.classList.add('hidden');
+    titleInput.required = false;
+    serviceBanner.textContent = `Aggiungi un altro account a "${entry.title}" (${entry.category})`;
+    serviceBanner.classList.remove('hidden');
+
+    $('entry-account-label').value = '';
+    $('entry-email').value = '';
+    $('entry-username').value = '';
+    $('entry-password').value = '';
+    $('entry-notes').value = '';
+  } else if (mode === 'edit-account') {
+    const entry = state.vaultData.entries.find((e) => e.id === entryId);
+    if (!entry) return;
+    const account =
+      entry.accounts.find((a) => a.id === accountId) || entry.accounts[0];
+    if (!account) return;
+    state.editingAccountId = account.id;
+
+    $('editor-heading').textContent =
+      entry.accounts.length > 1 ? 'Modifica account' : 'Modifica voce';
+    serviceFields.classList.remove('hidden');
+    serviceBanner.classList.add('hidden');
+    titleInput.required = true;
+
+    titleInput.value = entry.title;
     populateCategorySelect(entry.category);
     $('entry-favorite').checked = entry.favorite;
-    $('entry-username').value = entry.username;
-    $('entry-password').value = entry.password;
     $('entry-url').value = entry.url;
-    $('entry-notes').value = entry.notes;
-    for (const cf of entry.customFields) {
+
+    $('entry-account-label').value = account.label;
+    $('entry-email').value = account.email;
+    $('entry-username').value = account.username;
+    $('entry-password').value = account.password;
+    $('entry-notes').value = account.notes;
+    for (const cf of account.customFields) {
       addCustomFieldRow(cf);
     }
   } else {
     $('editor-heading').textContent = 'Nuova voce';
-    $('entry-title').value = '';
+    serviceFields.classList.remove('hidden');
+    serviceBanner.classList.add('hidden');
+    titleInput.required = true;
+
+    titleInput.value = '';
     const defaultCat =
       state.activeFilter !== 'ALL' &&
       state.activeFilter !== 'FAVORITES' &&
@@ -998,34 +1186,34 @@ function openEditorView(entryId = null) {
         : state.vaultData.categories[0] || PROTECTED_CATEGORY;
     populateCategorySelect(defaultCat);
     $('entry-favorite').checked = false;
+    $('entry-url').value = '';
+
+    $('entry-account-label').value = '';
+    $('entry-email').value = '';
     $('entry-username').value = '';
     $('entry-password').value = '';
-    $('entry-url').value = '';
     $('entry-notes').value = '';
   }
 
+  renderQuickEmailChips();
+  updateSaveQuickEmailButton();
   showView('editor');
 }
 
 async function saveEditorEntry() {
+  const mode = state.editorMode;
   const title = $('entry-title').value.trim();
+  const accountLabel = $('entry-account-label').value.trim();
+  const email = $('entry-email').value.trim();
   const username = $('entry-username').value.trim();
   const password = $('entry-password').value;
+  const notes = $('entry-notes').value;
+
   const errorEl = $('editor-error');
   errorEl.classList.add('hidden');
 
-  if (!title) {
+  if (mode !== 'add-account' && !title) {
     errorEl.textContent = 'Il campo Titolo / Servizio è obbligatorio.';
-    errorEl.classList.remove('hidden');
-    return;
-  }
-  if (!username) {
-    errorEl.textContent = 'Il campo Username / Email è obbligatorio.';
-    errorEl.classList.remove('hidden');
-    return;
-  }
-  if (!password) {
-    errorEl.textContent = 'Il campo Password è obbligatorio.';
     errorEl.classList.remove('hidden');
     return;
   }
@@ -1045,48 +1233,116 @@ async function saveEditorEntry() {
     }
   }
 
-  const now = new Date().toISOString();
-  const isEditing = Boolean(state.editingEntryId);
+  if (
+    mode === 'add-account' &&
+    !accountLabel &&
+    !email &&
+    !username &&
+    !password &&
+    !notes.trim() &&
+    customFields.length === 0
+  ) {
+    errorEl.textContent = 'Compila almeno un campo per aggiungere il nuovo account.';
+    errorEl.classList.remove('hidden');
+    return;
+  }
 
-  if (isEditing) {
+  const now = new Date().toISOString();
+  let targetEntryId = state.editingEntryId;
+  let targetAccountId = state.editingAccountId;
+
+  if (mode === 'add-account') {
+    const entry = state.vaultData.entries.find((e) => e.id === state.editingEntryId);
+    if (!entry) return;
+    const newAcc = normalizeAccount({
+      id: generateId(),
+      label: accountLabel,
+      email,
+      username,
+      password,
+      notes,
+      customFields,
+      createdAt: now,
+      updatedAt: now,
+    });
+    entry.accounts.push(newAcc);
+    entry.updatedAt = now;
+    targetEntryId = entry.id;
+    targetAccountId = newAcc.id;
+  } else if (mode === 'edit-account') {
     const idx = state.vaultData.entries.findIndex((e) => e.id === state.editingEntryId);
-    if (idx !== -1) {
-      const existing = state.vaultData.entries[idx];
-      state.vaultData.entries[idx] = normalizeEntry({
-        ...existing,
-        title,
-        category: $('entry-category').value,
-        favorite: $('entry-favorite').checked,
-        username: $('entry-username').value.trim(),
-        password: $('entry-password').value,
-        url: $('entry-url').value.trim(),
-        notes: $('entry-notes').value,
-        customFields,
-        updatedAt: now,
-      });
+    if (idx === -1) return;
+    const existing = state.vaultData.entries[idx];
+    const accIdx = existing.accounts.findIndex((a) => a.id === state.editingAccountId);
+    const oldAcc = accIdx !== -1 ? existing.accounts[accIdx] : existing.accounts[0];
+    const updatedAcc = normalizeAccount({
+      ...oldAcc,
+      label: accountLabel,
+      email,
+      username,
+      password,
+      notes,
+      customFields,
+      updatedAt: now,
+    });
+    const nextAccounts = [...existing.accounts];
+    if (accIdx !== -1) {
+      nextAccounts[accIdx] = updatedAcc;
+    } else {
+      nextAccounts.push(updatedAcc);
     }
+
+    state.vaultData.entries[idx] = normalizeEntry({
+      ...existing,
+      title,
+      category: $('entry-category').value,
+      favorite: $('entry-favorite').checked,
+      url: $('entry-url').value.trim(),
+      accounts: nextAccounts,
+      updatedAt: now,
+    });
+    targetEntryId = existing.id;
+    targetAccountId = updatedAcc.id;
   } else {
+    const newAcc = normalizeAccount({
+      id: generateId(),
+      label: accountLabel,
+      email,
+      username,
+      password,
+      notes,
+      customFields,
+      createdAt: now,
+      updatedAt: now,
+    });
     const newEntry = normalizeEntry({
       id: generateId(),
       title,
       category: $('entry-category').value,
       favorite: $('entry-favorite').checked,
-      username: $('entry-username').value.trim(),
-      password: $('entry-password').value,
       url: $('entry-url').value.trim(),
-      notes: $('entry-notes').value,
-      customFields,
+      accounts: [newAcc],
       createdAt: now,
       updatedAt: now,
     });
     state.vaultData.entries.push(newEntry);
-    state.selectedEntryId = newEntry.id;
+    targetEntryId = newEntry.id;
+    targetAccountId = newAcc.id;
   }
 
+  state.selectedEntryId = targetEntryId;
+  state.selectedAccountId = targetAccountId;
+
   await persistVaultChanges(true);
-  showToast(isEditing ? 'Voce aggiornata' : 'Nuova voce salvata');
+  showToast(
+    mode === 'edit-account'
+      ? 'Modifiche salvate'
+      : mode === 'add-account'
+        ? 'Nuovo account aggiunto'
+        : 'Nuova voce salvata'
+  );
   renderMainView();
-  openDetailView(state.editingEntryId || state.selectedEntryId);
+  openDetailView(targetEntryId, targetAccountId);
 }
 
 /* =========================================================
@@ -1123,8 +1379,49 @@ function openSettingsView() {
   $('mp-error').classList.add('hidden');
 
   renderSettingsCategories();
+  renderSettingsQuickEmails();
   renderFaceIdSettingsUI();
   showView('settings');
+}
+
+function renderSettingsQuickEmails() {
+  const container = $('settings-quick-emails-list');
+  container.replaceChildren();
+  const emails = state.vaultData.quickEmails || [];
+
+  if (emails.length === 0) {
+    const p = document.createElement('p');
+    p.className = 'muted small-text';
+    p.textContent = 'Nessuna email rapida salvata.';
+    container.appendChild(p);
+    return;
+  }
+
+  for (const email of emails) {
+    const pill = document.createElement('span');
+    pill.className = 'cat-pill';
+
+    const label = document.createElement('span');
+    label.textContent = email;
+    pill.appendChild(label);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cat-remove-btn';
+    btn.textContent = '✕';
+    btn.setAttribute('aria-label', `Rimuovi email rapida ${email}`);
+    btn.addEventListener('click', async () => {
+      state.vaultData.quickEmails = state.vaultData.quickEmails.filter(
+        (e) => e.toLowerCase() !== email.toLowerCase()
+      );
+      await persistVaultChanges(true);
+      renderSettingsQuickEmails();
+      showToast('Email rapida rimossa');
+    });
+    pill.appendChild(btn);
+
+    container.appendChild(pill);
+  }
 }
 
 function renderSettingsCategories() {
@@ -1624,7 +1921,7 @@ function bindEvents() {
   });
 
   // Header principale
-  $('btn-add-entry').addEventListener('click', () => openEditorView(null));
+  $('btn-add-entry').addEventListener('click', () => openEditorView('new-entry'));
   $('btn-open-settings').addEventListener('click', openSettingsView);
   $('btn-lock-now').addEventListener('click', () => lockVault('Vault bloccato'));
   $('banner-export-btn').addEventListener('click', exportBackupFile);
@@ -1652,7 +1949,9 @@ function bindEvents() {
   });
 
   $('detail-edit-btn').addEventListener('click', () => {
-    if (state.selectedEntryId) openEditorView(state.selectedEntryId);
+    if (state.selectedEntryId) {
+      openEditorView('edit-account', state.selectedEntryId, state.selectedAccountId);
+    }
   });
 
   $('detail-fav-btn').addEventListener('click', async () => {
@@ -1668,6 +1967,38 @@ function bindEvents() {
   $('detail-delete-btn').addEventListener('click', () => {
     const entry = state.vaultData.entries.find((e) => e.id === state.selectedEntryId);
     if (!entry) return;
+
+    if (entry.accounts.length > 1) {
+      const idx = entry.accounts.findIndex((a) => a.id === state.selectedAccountId);
+      const account = idx !== -1 ? entry.accounts[idx] : entry.accounts[0];
+      const accName = getAccountDisplayLabel(account, Math.max(0, idx));
+      openModal({
+        title: `Eliminare l'account "${accName}"?`,
+        buildBody: (body) => {
+          const p = document.createElement('p');
+          p.className = 'muted small-text';
+          p.textContent = `Verrà rimosso solo questo account da "${entry.title}". Gli altri account resteranno intatti.`;
+          body.appendChild(p);
+        },
+        actions: [
+          { label: 'Annulla', className: 'btn btn-secondary', onClick: closeModal },
+          {
+            label: 'Elimina account',
+            className: 'btn btn-danger',
+            onClick: async () => {
+              entry.accounts = entry.accounts.filter((a) => a.id !== account.id);
+              entry.updatedAt = new Date().toISOString();
+              await persistVaultChanges(true);
+              closeModal();
+              openDetailView(entry.id, entry.accounts[0].id);
+              showToast('Account eliminato');
+            },
+          },
+        ],
+      });
+      return;
+    }
+
     openModal({
       title: `Eliminare "${entry.title}"?`,
       buildBody: (body) => {
@@ -1694,13 +2025,59 @@ function bindEvents() {
     });
   });
 
+  $('detail-delete-service-btn').addEventListener('click', () => {
+    const entry = state.vaultData.entries.find((e) => e.id === state.selectedEntryId);
+    if (!entry) return;
+    openModal({
+      title: `Eliminare tutto "${entry.title}"?`,
+      buildBody: (body) => {
+        const p = document.createElement('p');
+        p.className = 'muted small-text';
+        p.textContent = `Verranno eliminati tutti i ${entry.accounts.length} account salvati per questo servizio.`;
+        body.appendChild(p);
+      },
+      actions: [
+        { label: 'Annulla', className: 'btn btn-secondary', onClick: closeModal },
+        {
+          label: 'Elimina servizio',
+          className: 'btn btn-danger',
+          onClick: async () => {
+            state.vaultData.entries = state.vaultData.entries.filter((e) => e.id !== entry.id);
+            await persistVaultChanges(true);
+            closeModal();
+            renderMainView();
+            showView('main');
+            showToast('Servizio eliminato');
+          },
+        },
+      ],
+    });
+  });
+
   // Vista Editor
   $('editor-cancel').addEventListener('click', () => {
     if (state.editingEntryId) {
-      openDetailView(state.editingEntryId);
+      openDetailView(state.editingEntryId, state.editingAccountId || state.selectedAccountId);
     } else {
       renderMainView();
       showView('main');
+    }
+  });
+
+  $('entry-email').addEventListener('input', () => {
+    renderQuickEmailChips();
+    updateSaveQuickEmailButton();
+  });
+
+  $('btn-save-quick-email').addEventListener('click', async () => {
+    const email = $('entry-email').value.trim();
+    if (!email || !email.includes('@')) return;
+    if (!state.vaultData.quickEmails.some((e) => e.toLowerCase() === email.toLowerCase())) {
+      state.vaultData.quickEmails.push(email);
+      await persistVaultChanges(true);
+      renderQuickEmailChips();
+      updateSaveQuickEmailButton();
+      showToast('Email salvata tra le rapide');
     }
   });
 
@@ -1801,6 +2178,31 @@ function bindEvents() {
     input.value = '';
     renderSettingsCategories();
     showToast(`Categoria "${name}" aggiunta`);
+  });
+
+  $('new-quick-email-input').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      $('btn-add-quick-email').click();
+    }
+  });
+
+  $('btn-add-quick-email').addEventListener('click', async () => {
+    const input = $('new-quick-email-input');
+    const email = input.value.trim();
+    if (!email || !email.includes('@')) {
+      showToast('Inserisci un indirizzo email valido');
+      return;
+    }
+    if (state.vaultData.quickEmails.some((e) => e.toLowerCase() === email.toLowerCase())) {
+      showToast('Email rapida già salvata');
+      return;
+    }
+    state.vaultData.quickEmails.push(email);
+    await persistVaultChanges(true);
+    input.value = '';
+    renderSettingsQuickEmails();
+    showToast('Email rapida aggiunta');
   });
 
   $('btn-enable-faceid').addEventListener('click', openEnableFaceIdModal);
