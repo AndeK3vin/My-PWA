@@ -1,6 +1,6 @@
 // PW Vault — Service Worker 100% offline
 // Incrementare CACHE_NAME a ogni modifica pubblicata per attivare il banner di aggiornamento su iPhone.
-const CACHE_NAME = 'pw-vault-v1.2.0';
+const CACHE_NAME = 'pw-vault-v1.2.1';
 
 const ASSETS = [
   './',
@@ -18,7 +18,19 @@ const ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS))
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.all(
+        ASSETS.map((asset) =>
+          // `cache: 'reload'` forza il bypass della cache HTTP (10 min su GitHub Pages)
+          fetch(new Request(asset, { cache: 'reload' })).then((response) => {
+            if (!response.ok) {
+              throw new Error(`Impossibile scaricare ${asset} (HTTP ${response.status})`);
+            }
+            return cache.put(asset, response);
+          })
+        )
+      )
+    )
   );
 });
 
@@ -30,15 +42,17 @@ self.addEventListener('message', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key.startsWith('pw-vault-') && key !== CACHE_NAME)
-          .map((key) => caches.delete(key))
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key.startsWith('pw-vault-') && key !== CACHE_NAME)
+            .map((key) => caches.delete(key))
+        )
       )
-    )
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
@@ -48,15 +62,23 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) return cached;
-      return fetch(event.request).then((response) => {
-        if (response && response.status === 200 && response.type === 'basic') {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-        }
-        return response;
-      });
-    })
+    caches.open(CACHE_NAME).then((cache) =>
+      cache.match(event.request).then((cached) => {
+        if (cached) return cached;
+        return fetch(event.request)
+          .then((response) => {
+            if (response && response.status === 200 && response.type === 'basic') {
+              cache.put(event.request, response.clone());
+            }
+            return response;
+          })
+          .catch(() => {
+            if (event.request.mode === 'navigate') {
+              return cache.match('./index.html');
+            }
+            return undefined;
+          });
+      })
+    )
   );
 });

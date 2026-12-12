@@ -42,7 +42,7 @@ import {
   buildBackupFileName,
 } from './storage.js';
 
-const APP_VERSION = 'v1.2.0';
+const APP_VERSION = 'v1.2.1';
 const PROTECTED_CATEGORY = 'Altro';
 
 // Stato applicativo (i dati decifrati e la DEK vivono SOLO qui in RAM e vengono azzerati al blocco)
@@ -1865,12 +1865,46 @@ function bindEvents() {
     }
   });
 
+  // Controllo manuale aggiornamenti
+  $('btn-check-update').addEventListener('click', async () => {
+    const btn = $('btn-check-update');
+    if (!state.swRegistration) {
+      showToast('Service Worker non attivo in questo contesto');
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'Controllo in corso…';
+    try {
+      await state.swRegistration.update();
+      if (state.swRegistration.waiting) {
+        showUpdateBanner(state.swRegistration.waiting);
+        showToast('Nuova versione trovata!');
+      } else if (state.swRegistration.installing) {
+        showToast('Download nuova versione in corso…');
+      } else {
+        showToast(`Hai già l'ultima versione (${APP_VERSION})`);
+      }
+    } catch {
+      showToast('Impossibile controllare ora (sei offline?)');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Controlla aggiornamenti';
+    }
+  });
+
   // Banner aggiornamento Service Worker
   $('btn-apply-update').addEventListener('click', () => {
     if (state.waitingWorker) {
       $('btn-apply-update').disabled = true;
       $('btn-apply-update').textContent = 'Aggiornamento…';
       state.waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+      // Fallback di sicurezza su Safari iOS nel caso controllerchange ritardi
+      setTimeout(() => {
+        if (!state.reloadingForUpdate) {
+          state.reloadingForUpdate = true;
+          window.location.reload();
+        }
+      }, 1800);
     } else {
       window.location.reload();
     }
@@ -1902,7 +1936,10 @@ async function registerServiceWorker() {
   });
 
   try {
-    const reg = await navigator.serviceWorker.register('./sw.js', { scope: './' });
+    const reg = await navigator.serviceWorker.register('./sw.js', {
+      scope: './',
+      updateViaCache: 'none',
+    });
     state.swRegistration = reg;
 
     if (reg.waiting && navigator.serviceWorker.controller) {
