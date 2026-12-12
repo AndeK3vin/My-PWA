@@ -159,10 +159,83 @@ export function createEmptyVaultData(settings = null) {
   return {
     schemaVersion: VAULT_SCHEMA_VERSION,
     categories: [...DEFAULT_CATEGORIES],
+    categoryMeta: {},
     quickEmails: [],
     entries: [],
     settings: settings && typeof settings === 'object' ? { ...settings } : null,
   };
+}
+
+export function normalizeCategoryMeta(rawMeta) {
+  if (!rawMeta || typeof rawMeta !== 'object') return {};
+  const result = {};
+  for (const [rawName, rawVal] of Object.entries(rawMeta)) {
+    const name = String(rawName ?? '').trim();
+    if (!name || !rawVal || typeof rawVal !== 'object') continue;
+
+    let iconType = null;
+    let iconValue = null;
+    if (rawVal.iconType === 'svg') {
+      const candidate = String(rawVal.iconValue ?? '').trim();
+      if (/^[a-z0-9-]{1,32}$/.test(candidate)) {
+        iconType = 'svg';
+        iconValue = candidate;
+      }
+    } else if (rawVal.iconType === 'emoji') {
+      const candidate = String(rawVal.iconValue ?? '').trim();
+      if (candidate && candidate.length <= 16) {
+        iconType = 'emoji';
+        iconValue = candidate;
+      }
+    }
+
+    const rawColor = typeof rawVal.color === 'string' ? rawVal.color.trim() : '';
+    const color = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor.toLowerCase() : null;
+
+    if ((iconType && iconValue) || color) {
+      result[name] = { iconType, iconValue, color };
+    }
+  }
+  return result;
+}
+
+const PREDEFINED_CATEGORY_SET = new Set(DEFAULT_CATEGORIES);
+
+/**
+ * Ordina le categorie (predefinite prima, personalizzate sotto) e calcola
+ * quale riquadro (es. `Varie`) debba espandersi a tutta larghezza nella griglia a 2 colonne.
+ */
+export function computeDashboardCategoryLayout(categories) {
+  const unique = [];
+  const seen = new Set();
+  if (Array.isArray(categories)) {
+    for (const raw of categories) {
+      const clean = String(raw ?? '').trim();
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        unique.push(clean);
+      }
+    }
+  }
+
+  const predefined = DEFAULT_CATEGORIES.filter((cat) => seen.has(cat));
+  const custom = unique.filter((cat) => !PREDEFINED_CATEGORY_SET.has(cat));
+  const ordered = [...predefined, ...custom];
+
+  const b = predefined.length;
+  const c = custom.length;
+  let spanFullIndex = -1;
+  if (b > 0 && b % 2 === 1) {
+    spanFullIndex = c % 2 === 0 ? b - 1 : -1;
+  } else if (c % 2 === 1) {
+    spanFullIndex = ordered.length - 1;
+  }
+
+  return ordered.map((name, index) => ({
+    name,
+    isPredefined: PREDEFINED_CATEGORY_SET.has(name),
+    spanFull: index === spanFullIndex,
+  }));
 }
 
 export function normalizeQuickEmails(rawList) {
@@ -334,9 +407,18 @@ export function normalizeVaultData(raw) {
     }
   }
 
+  const rawCategoryMeta = normalizeCategoryMeta(raw.categoryMeta);
+  const categoryMeta = {};
+  for (const [cat, meta] of Object.entries(rawCategoryMeta)) {
+    if (categorySet.has(cat)) {
+      categoryMeta[cat] = meta;
+    }
+  }
+
   return {
     schemaVersion: VAULT_SCHEMA_VERSION,
     categories: Array.from(categorySet),
+    categoryMeta,
     quickEmails: normalizeQuickEmails(raw.quickEmails),
     entries,
     // Retrocompatibile con schema v1 (dove `settings` non era presente nel payload cifrato)
@@ -907,6 +989,13 @@ export function mergeVaultData(currentData, importedData, options = {}) {
     }
   }
 
+  const mergedCategoryMeta = { ...base.categoryMeta };
+  for (const [cat, meta] of Object.entries(incoming.categoryMeta || {})) {
+    if (!mergedCategoryMeta[cat]) {
+      mergedCategoryMeta[cat] = { ...meta };
+    }
+  }
+
   const mergedSettings =
     applyImportedSettings && incoming.settings
       ? { ...incoming.settings }
@@ -917,6 +1006,7 @@ export function mergeVaultData(currentData, importedData, options = {}) {
   const merged = normalizeVaultData({
     schemaVersion: VAULT_SCHEMA_VERSION,
     categories: Array.from(categorySet),
+    categoryMeta: mergedCategoryMeta,
     quickEmails: quickEmailsList,
     entries: Array.from(entryMap.values()),
     settings: mergedSettings,

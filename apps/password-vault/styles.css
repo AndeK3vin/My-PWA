@@ -565,6 +565,11 @@ html[data-glass="on"] .sticky-header {
   height: 24px;
 }
 
+.tile-icon-circle .category-emoji-symbol {
+  font-size: 1.45rem;
+  line-height: 1;
+}
+
 .tile-count {
   font-size: 1.85rem;
   font-weight: 800;
@@ -1534,11 +1539,51 @@ textarea:focus {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 10px;
+  padding: 5px 10px;
   border-radius: 999px;
   background: var(--surface-subtle);
   border: 1px solid var(--border);
   font-size: 0.88rem;
+}
+
+.cat-pill-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cat-pill-edit-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.cat-pill-badge {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.cat-pill-badge svg {
+  width: 12px;
+  height: 12px;
+}
+
+.cat-pill-badge .category-emoji-symbol {
+  font-size: 0.78rem;
+  line-height: 1;
 }
 
 .cat-remove-btn {
@@ -1549,6 +1594,229 @@ textarea:focus {
   cursor: pointer;
   padding: 0 2px;
   font-size: 0.9rem;
+}
+
+/* Selettore categoria nell'editor e modale libreria simboli/emoji */
+.category-select-trigger {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-family: inherit;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.16s ease;
+}
+
+.category-select-trigger:active {
+  transform: scale(0.985);
+}
+
+.category-select-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.96rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.category-select-chevron {
+  color: var(--muted);
+  font-size: 0.95rem;
+  flex-shrink: 0;
+}
+
+.cat-badge-sm {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.cat-badge-sm svg {
+  width: 16px;
+  height: 16px;
+}
+
+.cat-badge-sm .category-emoji-symbol {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.category-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.category-picker-option {
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.category-picker-option:active {
+  transform: scale(0.985);
+}
+
+.category-picker-option.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.category-picker-option-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.category-picker-check {
+  color: var(--accent);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.cat-editor-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+
+.cat-preview-badge-lg {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+}
+
+.cat-preview-badge-lg svg {
+  width: 23px;
+  height: 23px;
+}
+
+.cat-preview-badge-lg .category-emoji-symbol {
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+.cat-color-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.cat-color-dot {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+  transition: transform 0.12s ease, box-shadow 0.15s ease;
+}
+
+.cat-color-dot:active {
+  transform: scale(0.92);
+}
+
+.cat-color-dot.active {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
+}
+
+.cat-symbol-tabs {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.cat-symbol-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.cat-symbol-btn {
+  min-height: 42px;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.cat-symbol-btn:active {
+  transform: scale(0.94);
+}
+
+.cat-symbol-btn.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.cat-symbol-btn svg {
+  width: 20px;
+  height: 20px;
+}
+
+.cat-symbol-btn.is-emoji {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.cat-emoji-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cat-emoji-input {
+  text-align: center;
+  font-size: 1.3rem !important;
+  flex: 1;
+  min-width: 0;
 }
 
 /* Pulsanti */
@@ -2036,7 +2304,10 @@ html[data-animations="off"] .dual-tab:active,
 html[data-animations="off"] .category-tile:active,
 html[data-animations="off"] .entry-card:active,
 html[data-animations="off"] .theme-swatch-btn:active,
-html[data-animations="off"] .segmented-btn:active {
+html[data-animations="off"] .segmented-btn:active,
+html[data-animations="off"] .category-select-trigger:active,
+html[data-animations="off"] .category-picker-option:active,
+html[data-animations="off"] .cat-symbol-btn:active {
   transform: none !important;
 }
 

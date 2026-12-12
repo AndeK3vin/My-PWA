@@ -115,7 +115,7 @@
         Importa da backup (.vault.json)
       </button>
 
-      <p class="version-footnote">PW Vault <span class="app-version">v1.8.1</span> · 100% locale e offline</p>
+      <p class="version-footnote">PW Vault <span class="app-version">v1.9.0</span> · 100% locale e offline</p>
     </div>
   </section>
 
@@ -159,7 +159,7 @@
         </button>
       </form>
 
-      <p class="version-footnote">PW Vault <span class="app-version">v1.8.1</span> · Cifratura AES-256-GCM</p>
+      <p class="version-footnote">PW Vault <span class="app-version">v1.9.0</span> · Cifratura AES-256-GCM</p>
     </div>
   </section>
 
@@ -169,7 +169,7 @@
       <div class="header-top">
         <div class="brand-group">
           <h1 class="brand-title">PW Vault</h1>
-          <span class="version-pill app-version">v1.8.1</span>
+          <span class="version-pill app-version">v1.9.0</span>
         </div>
 
         <div class="header-actions">
@@ -312,13 +312,14 @@
 
           <div class="field">
             <span>Categoria</span>
+            <input id="entry-category" type="hidden" value="Importanti" />
             <div class="input-row">
-              <select id="entry-category"></select>
+              <button id="btn-choose-category" type="button" class="category-select-trigger">
+                <span id="editor-cat-badge" class="cat-badge-sm" aria-hidden="true"></span>
+                <span id="editor-cat-name" class="category-select-name">Importanti</span>
+                <span class="category-select-chevron" aria-hidden="true">▾</span>
+              </button>
               <button id="btn-quick-add-cat" type="button" class="btn btn-secondary btn-compact">+ Categoria</button>
-            </div>
-            <div id="quick-cat-row" class="input-row hidden">
-              <input id="quick-cat-input" type="text" placeholder="Nome nuova categoria" />
-              <button id="quick-cat-confirm" type="button" class="btn btn-primary btn-compact">Aggiungi</button>
             </div>
           </div>
 
@@ -375,7 +376,7 @@
     <header class="sticky-header sub-header">
       <button id="settings-back" type="button" class="btn-text">← Indietro</button>
       <h2 class="sub-title">Impostazioni &amp; Backup</h2>
-      <span class="version-pill app-version">v1.8.1</span>
+      <span class="version-pill app-version">v1.9.0</span>
     </header>
 
     <main class="main-content stack">
@@ -594,7 +595,7 @@
       <section class="card stack-sm">
         <div class="card-header-bar card-header-stack">
           <h3>🏷 Categorie</h3>
-          <p class="item-subtitle">Aggiungi o rimuovi le categorie visualizzate nella dashboard</p>
+          <p class="item-subtitle">Crea categorie con simbolo o emoji iPhone, oppure tocca una categoria aggiunta per personalizzarla</p>
         </div>
         <div class="input-row">
           <input id="new-category-input" type="text" placeholder="Nuova categoria…" />
@@ -678,7 +679,7 @@
           <p class="item-subtitle">Controlla se è presente una nuova versione su GitHub Pages senza perdere dati locali</p>
         </div>
         <p class="small-text">
-          Versione installata: <strong class="app-version">v1.8.1</strong>
+          Versione installata: <strong class="app-version">v1.9.0</strong>
         </p>
         <button id="btn-check-update" type="button" class="btn btn-secondary btn-full">
           Controlla aggiornamenti
@@ -697,7 +698,7 @@
       </section>
 
       <p class="version-footnote">
-        PW Vault <span class="app-version">v1.8.1</span> · PBKDF2-SHA256 (600.000) + AES-256-GCM
+        PW Vault <span class="app-version">v1.9.0</span> · PBKDF2-SHA256 (600.000) + AES-256-GCM
       </p>
     </main>
   </section>

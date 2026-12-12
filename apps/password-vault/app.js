@@ -15,6 +15,9 @@ import {
   generateId,
   normalizeEntry,
   normalizeAccount,
+  DEFAULT_CATEGORIES,
+  computeDashboardCategoryLayout,
+  normalizeCategoryMeta,
 } from './crypto.js';
 
 import {
@@ -53,8 +56,9 @@ import {
   shouldAutoWipeVault,
 } from './storage.js';
 
-const APP_VERSION = 'v1.8.1';
+const APP_VERSION = 'v1.9.0';
 const PROTECTED_CATEGORY = 'Varie';
+const PREDEFINED_CATEGORY_SET = new Set(DEFAULT_CATEGORIES);
 
 const THEME_META_BG = {
   monochrome: { light: '#f5f5f7', dark: '#000000' },
@@ -753,8 +757,115 @@ const DEFAULT_CATEGORY_VISUAL = {
   glow: 'rgba(20, 184, 166, 0.3)',
 };
 
+const CATEGORY_CUSTOM_COLORS = [
+  '#14b8a6',
+  '#ec4899',
+  '#6366f1',
+  '#06b6d4',
+  '#f59e0b',
+  '#ef4444',
+  '#84cc16',
+  '#64748b',
+];
+
+const CATEGORY_PRESET_ICONS = [
+  { key: 'folder', label: 'Cartella' },
+  { key: 'briefcase', label: 'Lavoro' },
+  { key: 'home', label: 'Casa' },
+  { key: 'shopping-bag', label: 'Acquisti' },
+  { key: 'heart', label: 'Salute' },
+  { key: 'graduation', label: 'Studio' },
+  { key: 'plane', label: 'Viaggi' },
+  { key: 'car', label: 'Auto' },
+  { key: 'music', label: 'Musica' },
+  { key: 'tv', label: 'Streaming' },
+  { key: 'cloud', label: 'Cloud' },
+  { key: 'code', label: 'Sviluppo' },
+  { key: 'shield', label: 'Sicurezza' },
+  { key: 'key', label: 'Chiavi' },
+  { key: 'globe', label: 'Web' },
+  { key: 'phone', label: 'Telefono' },
+  { key: 'camera', label: 'Foto' },
+  { key: 'book', label: 'Documenti' },
+  { key: 'bolt', label: 'Utenze' },
+  { key: 'star', label: 'Preferiti' },
+  { key: 'gift', label: 'Regali' },
+  { key: 'users', label: 'Famiglia' },
+  { key: 'credit-card', label: 'Carte' },
+  { key: 'lock', label: 'Privato' },
+];
+
+const CATEGORY_QUICK_EMOJIS = [
+  '💼', '🏠', '🛒', '❤️', '🎓',
+  '✈️', '🚗', '🎵', '🎬', '☁️',
+  '💻', '🛡️', '🔑', '🌐', '📱',
+  '📷', '📚', '⚡', '⭐', '👨‍👩‍👧',
+];
+
+function hexToRgb(hex) {
+  const match = /^#([0-9a-fA-F]{6})$/.exec(String(hex || '').trim());
+  if (!match) return { r: 20, g: 184, b: 166 };
+  const int = parseInt(match[1], 16);
+  return { r: (int >> 16) & 255, g: (int >> 8) & 255, b: int & 255 };
+}
+
+function buildVisualFromHex(hex) {
+  const clean = /^#[0-9a-fA-F]{6}$/.test(String(hex || '')) ? hex.toLowerCase() : '#14b8a6';
+  const { r, g, b } = hexToRgb(clean);
+  return {
+    color: clean,
+    bg: `rgba(${r}, ${g}, ${b}, 0.14)`,
+    border: `rgba(${r}, ${g}, ${b}, 0.36)`,
+    glow: `rgba(${r}, ${g}, ${b}, 0.32)`,
+  };
+}
+
+function getDeterministicColorForName(name) {
+  let hash = 0;
+  for (let i = 0; i < name.length; i += 1) {
+    hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
+  }
+  return CATEGORY_CUSTOM_COLORS[hash % CATEGORY_CUSTOM_COLORS.length];
+}
+
+function extractLatestGrapheme(value) {
+  const clean = String(value ?? '').replace(/\s+/g, '');
+  if (!clean) return '';
+  let segments;
+  if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
+    const seg = new Intl.Segmenter('it', { granularity: 'grapheme' });
+    segments = Array.from(seg.segment(clean), (s) => s.segment);
+  } else {
+    segments = Array.from(clean);
+  }
+  if (segments.length === 0) return '';
+  const picked = segments[segments.length - 1];
+  return picked.length <= 16 ? picked : picked.slice(0, 16);
+}
+
 function getCategoryVisual(categoryName) {
-  return CATEGORY_VISUALS[categoryName] || DEFAULT_CATEGORY_VISUAL;
+  const base = CATEGORY_VISUALS[categoryName];
+  const meta = state.vaultData?.categoryMeta?.[categoryName];
+
+  const colorVisual = meta?.color
+    ? buildVisualFromHex(meta.color)
+    : base
+      ? { color: base.color, bg: base.bg, border: base.border, glow: base.glow }
+      : buildVisualFromHex(getDeterministicColorForName(String(categoryName || 'Varie')));
+
+  const iconType =
+    meta?.iconType && meta?.iconValue ? meta.iconType : 'svg';
+  const iconValue =
+    meta?.iconType && meta?.iconValue
+      ? meta.iconValue
+      : base?.icon || DEFAULT_CATEGORY_VISUAL.icon;
+
+  return {
+    ...colorVisual,
+    iconType,
+    iconValue,
+    icon: iconValue,
+  };
 }
 
 function createSvgElement(tag, attrs = {}) {
@@ -805,6 +916,130 @@ function createCategorySvgIcon(iconKey) {
       createSvgElement('rect', { x: '3.5', y: '13.5', width: '7', height: '7', rx: '2' }),
       createSvgElement('rect', { x: '13.5', y: '13.5', width: '7', height: '7', rx: '2' })
     );
+  } else if (iconKey === 'briefcase') {
+    svg.append(
+      createSvgElement('rect', { x: '3', y: '7', width: '18', height: '13', rx: '2' }),
+      createSvgElement('path', { d: 'M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2' }),
+      createSvgElement('path', { d: 'M3 12h18' })
+    );
+  } else if (iconKey === 'home') {
+    svg.append(
+      createSvgElement('path', { d: 'M3 11l9-7 9 7' }),
+      createSvgElement('path', { d: 'M5 10v10h14V10' }),
+      createSvgElement('path', { d: 'M10 20v-5h4v5' })
+    );
+  } else if (iconKey === 'shopping-bag') {
+    svg.append(
+      createSvgElement('path', { d: 'M6 8h12l1 12H5z' }),
+      createSvgElement('path', { d: 'M9 8V6a3 3 0 0 1 6 0v2' })
+    );
+  } else if (iconKey === 'heart') {
+    svg.append(
+      createSvgElement('path', {
+        d: 'M12 20s-7-4.5-8.5-9A5 5 0 0 1 12 6.5 5 5 0 0 1 20.5 11C19 15.5 12 20 12 20z',
+      })
+    );
+  } else if (iconKey === 'graduation') {
+    svg.append(
+      createSvgElement('path', { d: 'M2 10l10-5 10 5-10 5z' }),
+      createSvgElement('path', { d: 'M6 12v5c0 1.7 2.7 3 6 3s6-1.3 6-3v-5' })
+    );
+  } else if (iconKey === 'plane') {
+    svg.append(
+      createSvgElement('path', {
+        d: 'M21 16v-2l-8-5V3.5a1.5 1.5 0 0 0-3 0V9l-8 5v2l8-2.5V19l-2 1.5V22l3.5-1 3.5 1v-1.5L13 19v-5.5z',
+      })
+    );
+  } else if (iconKey === 'car') {
+    svg.append(
+      createSvgElement('path', { d: 'M5 11l2-5h10l2 5v6H5z' }),
+      createSvgElement('path', { d: 'M3 13h18M7 17v2M17 17v2' }),
+      createSvgElement('circle', { cx: '7.5', cy: '14.5', r: '1', fill: 'currentColor', stroke: 'none' }),
+      createSvgElement('circle', { cx: '16.5', cy: '14.5', r: '1', fill: 'currentColor', stroke: 'none' })
+    );
+  } else if (iconKey === 'music') {
+    svg.append(
+      createSvgElement('path', { d: 'M9 18V6l11-2v12' }),
+      createSvgElement('circle', { cx: '6.5', cy: '18', r: '2.5' }),
+      createSvgElement('circle', { cx: '17.5', cy: '16', r: '2.5' })
+    );
+  } else if (iconKey === 'tv') {
+    svg.append(
+      createSvgElement('rect', { x: '3', y: '6', width: '18', height: '12', rx: '2' }),
+      createSvgElement('path', { d: 'M8 21h8M12 18v3' })
+    );
+  } else if (iconKey === 'cloud') {
+    svg.append(
+      createSvgElement('path', {
+        d: 'M7 18h10a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.2 8.5 4.2 4.2 0 0 0 7 18z',
+      })
+    );
+  } else if (iconKey === 'code') {
+    svg.append(
+      createSvgElement('path', { d: 'M8 8l-5 4 5 4M16 8l5 4-5 4M13.5 6l-3 12' })
+    );
+  } else if (iconKey === 'shield') {
+    svg.append(
+      createSvgElement('path', { d: 'M12 3l7.5 3v6c0 4.5-3.2 8-7.5 9-4.3-1-7.5-4.5-7.5-9V6z' })
+    );
+  } else if (iconKey === 'key') {
+    svg.append(
+      createSvgElement('circle', { cx: '8', cy: '14', r: '4' }),
+      createSvgElement('path', { d: 'M11 11l8.5-6.5M17 6.5l2 2M14.5 8.5l2 2' })
+    );
+  } else if (iconKey === 'globe') {
+    svg.append(
+      createSvgElement('circle', { cx: '12', cy: '12', r: '9' }),
+      createSvgElement('path', { d: 'M3.5 12h17M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18' })
+    );
+  } else if (iconKey === 'phone') {
+    svg.append(
+      createSvgElement('rect', { x: '7', y: '2.5', width: '10', height: '19', rx: '2.5' }),
+      createSvgElement('path', { d: 'M11 18.5h2' })
+    );
+  } else if (iconKey === 'camera') {
+    svg.append(
+      createSvgElement('path', { d: 'M4 8h3l1.5-2.5h7L17 8h3a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 20H4a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 4 8z' }),
+      createSvgElement('circle', { cx: '12', cy: '13.5', r: '3.2' })
+    );
+  } else if (iconKey === 'book') {
+    svg.append(
+      createSvgElement('path', { d: 'M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21z' }),
+      createSvgElement('path', { d: 'M4 5.5V21M8 7h8' })
+    );
+  } else if (iconKey === 'bolt') {
+    svg.append(
+      createSvgElement('path', { d: 'M13 2L4.5 13.5H11l-1 8.5 9.5-12H13z' })
+    );
+  } else if (iconKey === 'star') {
+    svg.append(
+      createSvgElement('path', {
+        d: 'M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.2l-5.6 3 1.1-6.2L3 9.6l6.2-.9z',
+      })
+    );
+  } else if (iconKey === 'gift') {
+    svg.append(
+      createSvgElement('rect', { x: '3.5', y: '8', width: '17', height: '4', rx: '1' }),
+      createSvgElement('path', { d: 'M5 12v8.5h14V12M12 8v12.5' }),
+      createSvgElement('path', { d: 'M12 8c-2.5 0-4-1.2-4-2.8S9.5 3 11 4.5 12 8 12 8zm0 0c2.5 0 4-1.2 4-2.8S14.5 3 13 4.5 12 8 12 8z' })
+    );
+  } else if (iconKey === 'users') {
+    svg.append(
+      createSvgElement('circle', { cx: '9', cy: '8', r: '3' }),
+      createSvgElement('path', { d: 'M3.5 19.5c0-3 2.5-5 5.5-5s5.5 2 5.5 5' }),
+      createSvgElement('circle', { cx: '16.5', cy: '9.5', r: '2.3' }),
+      createSvgElement('path', { d: 'M16.5 14.5c2.2 0 4 1.4 4 4' })
+    );
+  } else if (iconKey === 'credit-card') {
+    svg.append(
+      createSvgElement('rect', { x: '2.5', y: '5.5', width: '19', height: '13', rx: '2.2' }),
+      createSvgElement('path', { d: 'M2.5 10h19M6.5 15h4' })
+    );
+  } else if (iconKey === 'lock') {
+    svg.append(
+      createSvgElement('rect', { x: '5', y: '11', width: '14', height: '9.5', rx: '2' }),
+      createSvgElement('path', { d: 'M8 11V7.5a4 4 0 0 1 8 0V11' })
+    );
   } else {
     svg.append(
       createSvgElement('path', {
@@ -814,6 +1049,16 @@ function createCategorySvgIcon(iconKey) {
   }
 
   return svg;
+}
+
+function createCategorySymbolElement(visual) {
+  if (visual?.iconType === 'emoji' && visual.iconValue) {
+    const span = document.createElement('span');
+    span.className = 'category-emoji-symbol';
+    span.textContent = visual.iconValue;
+    return span;
+  }
+  return createCategorySvgIcon(visual?.iconValue || visual?.icon || 'folder');
 }
 
 function getDuplicateMap() {
@@ -871,13 +1116,12 @@ function renderCategoriesGrid(animateStagger = false) {
   grid.replaceChildren();
 
   const entries = state.vaultData.entries;
-  const categories = state.vaultData.categories;
-  const oddCount = categories.length % 2 === 1;
+  const layout = computeDashboardCategoryLayout(state.vaultData.categories);
   const useStagger = Boolean(
     animateStagger && state.settings?.uiAnimations && state.settings?.uiTileStagger
   );
 
-  categories.forEach((cat, idx) => {
+  layout.forEach(({ name: cat, spanFull }, idx) => {
     // Conta i servizi (se un servizio ha più account conta come 1)
     const count = entries.filter((e) => e.category === cat).length;
     const visual = getCategoryVisual(cat);
@@ -889,7 +1133,7 @@ function renderCategoriesGrid(animateStagger = false) {
       tile.classList.add('tile-stagger');
       tile.style.setProperty('--tile-index', String(idx));
     }
-    if (oddCount && idx === categories.length - 1) {
+    if (spanFull) {
       tile.classList.add('span-full');
     }
 
@@ -908,7 +1152,7 @@ function renderCategoriesGrid(animateStagger = false) {
 
     const iconCircle = document.createElement('div');
     iconCircle.className = 'tile-icon-circle';
-    iconCircle.appendChild(createCategorySvgIcon(visual.icon));
+    iconCircle.appendChild(createCategorySymbolElement(visual));
 
     const countEl = document.createElement('span');
     countEl.className = 'tile-count';
@@ -1352,18 +1596,367 @@ function createEmptyDraftAccount(templateFields = []) {
   };
 }
 
-function populateCategorySelect(selectedCategory) {
-  const select = $('entry-category');
-  select.replaceChildren();
-  for (const cat of state.vaultData.categories) {
-    const opt = document.createElement('option');
-    opt.value = cat;
-    opt.textContent = cat;
-    select.appendChild(opt);
-  }
-  if (selectedCategory && state.vaultData.categories.includes(selectedCategory)) {
-    select.value = selectedCategory;
-  }
+function setEditorCategory(selectedCategory) {
+  const categories = state.vaultData?.categories || DEFAULT_CATEGORIES;
+  const cat =
+    selectedCategory && categories.includes(selectedCategory)
+      ? selectedCategory
+      : categories.includes('Importanti')
+        ? 'Importanti'
+        : categories[0] || PROTECTED_CATEGORY;
+
+  $('entry-category').value = cat;
+  $('editor-cat-name').textContent = cat;
+
+  const badge = $('editor-cat-badge');
+  const visual = getCategoryVisual(cat);
+  badge.replaceChildren();
+  badge.style.background = visual.color;
+  badge.appendChild(createCategorySymbolElement(visual));
+}
+
+function openCategoryPickerModal() {
+  const layout = computeDashboardCategoryLayout(state.vaultData.categories);
+  const currentCat = $('entry-category').value;
+
+  openModal({
+    title: 'Scegli categoria',
+    buildBody: (body) => {
+      body.classList.add('modal-body-scroll');
+
+      const list = document.createElement('div');
+      list.className = 'category-picker-list';
+
+      for (const { name: cat } of layout) {
+        const visual = getCategoryVisual(cat);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'category-picker-option';
+        if (cat === currentCat) btn.classList.add('active');
+
+        const badge = document.createElement('span');
+        badge.className = 'cat-badge-sm';
+        badge.style.background = visual.color;
+        badge.appendChild(createCategorySymbolElement(visual));
+
+        const nameEl = document.createElement('span');
+        nameEl.className = 'category-picker-option-name';
+        nameEl.textContent = cat;
+
+        btn.append(badge, nameEl);
+
+        if (cat === currentCat) {
+          const check = document.createElement('span');
+          check.className = 'category-picker-check';
+          check.textContent = '✓';
+          btn.appendChild(check);
+        }
+
+        btn.addEventListener('click', () => {
+          setEditorCategory(cat);
+          renderEditorLogoPreview();
+          closeModal();
+        });
+
+        list.appendChild(btn);
+      }
+
+      body.appendChild(list);
+    },
+    actions: [
+      {
+        label: '+ Nuova categoria',
+        className: 'btn btn-secondary',
+        onClick: () => {
+          openCategoryEditorModal({
+            onSaved: (createdName) => {
+              setEditorCategory(createdName);
+              renderEditorLogoPreview();
+            },
+          });
+        },
+      },
+      { label: 'Chiudi', className: 'btn btn-primary', onClick: closeModal },
+    ],
+  });
+}
+
+function openCategoryEditorModal({ initialName = '', editingCategory = null, onSaved = null } = {}) {
+  const isEditing = Boolean(editingCategory);
+  const existingVisual = isEditing ? getCategoryVisual(editingCategory) : null;
+
+  let draftIconType = existingVisual ? existingVisual.iconType : 'svg';
+  let draftIconValue = existingVisual ? existingVisual.iconValue : 'folder';
+  let draftColor = existingVisual
+    ? existingVisual.color
+    : CATEGORY_CUSTOM_COLORS[(state.vaultData?.categories?.length || 0) % CATEGORY_CUSTOM_COLORS.length];
+
+  openModal({
+    title: isEditing ? 'Personalizza categoria' : 'Nuova categoria',
+    buildBody: (body) => {
+      body.classList.add('modal-body-scroll');
+
+      // Anteprima live
+      const previewBox = document.createElement('div');
+      previewBox.className = 'cat-editor-preview';
+      const previewBadge = document.createElement('div');
+      previewBadge.className = 'cat-preview-badge-lg';
+      const previewText = document.createElement('div');
+      previewText.className = 'field-heading';
+      const previewTitle = document.createElement('span');
+      previewTitle.className = 'field-title';
+      const previewSub = document.createElement('span');
+      previewSub.className = 'item-subtitle';
+      previewSub.textContent = 'Anteprima nella dashboard e nell\'editor';
+      previewText.append(previewTitle, previewSub);
+      previewBox.append(previewBadge, previewText);
+      body.appendChild(previewBox);
+
+      // Nome categoria
+      const nameField = document.createElement('label');
+      nameField.className = 'field';
+      const nameHeading = document.createElement('div');
+      nameHeading.className = 'field-heading';
+      const nameTitle = document.createElement('span');
+      nameTitle.className = 'field-title';
+      nameTitle.textContent = 'Nome categoria';
+      nameHeading.appendChild(nameTitle);
+      if (isEditing) {
+        const nameSub = document.createElement('span');
+        nameSub.className = 'item-subtitle';
+        nameSub.textContent = 'Scegli un nuovo simbolo o colore per questa categoria';
+        nameHeading.appendChild(nameSub);
+      }
+
+      const nameInput = document.createElement('input');
+      nameInput.id = 'modal-cat-name-input';
+      nameInput.type = 'text';
+      nameInput.maxLength = 36;
+      nameInput.placeholder = 'es. Viaggi, Streaming, Scuola…';
+      nameInput.value = isEditing ? editingCategory : initialName;
+      nameInput.disabled = isEditing;
+      nameField.append(nameHeading, nameInput);
+      body.appendChild(nameField);
+
+      // Colore categoria
+      const colorField = document.createElement('div');
+      colorField.className = 'field';
+      const colorTitle = document.createElement('span');
+      colorTitle.className = 'field-title';
+      colorTitle.textContent = 'Colore';
+      const colorRow = document.createElement('div');
+      colorRow.className = 'cat-color-row';
+      colorField.append(colorTitle, colorRow);
+      body.appendChild(colorField);
+
+      // Switch Simboli / Emoji iPhone
+      const symbolField = document.createElement('div');
+      symbolField.className = 'field';
+      const symbolHeading = document.createElement('div');
+      symbolHeading.className = 'field-heading';
+      const symbolTitle = document.createElement('span');
+      symbolTitle.className = 'field-title';
+      symbolTitle.textContent = 'Simbolo o Emoji iPhone';
+      const symbolSub = document.createElement('span');
+      symbolSub.className = 'item-subtitle';
+      symbolSub.textContent = 'Scegli dalla libreria oppure usa qualsiasi emoticon della tastiera';
+      symbolHeading.append(symbolTitle, symbolSub);
+
+      const modeControl = document.createElement('div');
+      modeControl.className = 'segmented-control cat-symbol-tabs';
+      const btnTabSvg = document.createElement('button');
+      btnTabSvg.type = 'button';
+      btnTabSvg.className = 'segmented-btn';
+      btnTabSvg.textContent = 'Simboli';
+      const btnTabEmoji = document.createElement('button');
+      btnTabEmoji.type = 'button';
+      btnTabEmoji.className = 'segmented-btn';
+      btnTabEmoji.textContent = 'Emoji iPhone';
+      modeControl.append(btnTabSvg, btnTabEmoji);
+
+      const svgGrid = document.createElement('div');
+      svgGrid.className = 'cat-symbol-grid';
+
+      const emojiPane = document.createElement('div');
+      emojiPane.className = 'stack-sm';
+      const emojiInputRow = document.createElement('div');
+      emojiInputRow.className = 'cat-emoji-input-row';
+      const emojiInput = document.createElement('input');
+      emojiInput.type = 'text';
+      emojiInput.className = 'cat-emoji-input';
+      emojiInput.placeholder = 'Tocca e scegli emoji da tastiera 😊';
+      emojiInput.autocomplete = 'off';
+      emojiInput.autocorrect = 'off';
+      emojiInput.autocapitalize = 'off';
+      emojiInput.spellcheck = false;
+      if (draftIconType === 'emoji') {
+        emojiInput.value = draftIconValue;
+      }
+      emojiInputRow.appendChild(emojiInput);
+
+      const emojiGrid = document.createElement('div');
+      emojiGrid.className = 'cat-symbol-grid';
+
+      emojiPane.append(emojiInputRow, emojiGrid);
+      symbolField.append(symbolHeading, modeControl, svgGrid, emojiPane);
+      body.appendChild(symbolField);
+
+      const errEl = document.createElement('p');
+      errEl.id = 'modal-cat-err';
+      errEl.className = 'error-text hidden';
+      body.appendChild(errEl);
+
+      let activeTab = draftIconType === 'emoji' ? 'emoji' : 'svg';
+
+      const refreshUI = () => {
+        previewTitle.textContent = (nameInput.value || '').trim() || 'Nuova categoria';
+        previewBadge.replaceChildren();
+        previewBadge.style.background = draftColor;
+        previewBadge.appendChild(
+          createCategorySymbolElement({ iconType: draftIconType, iconValue: draftIconValue })
+        );
+
+        colorRow.replaceChildren();
+        for (const hex of CATEGORY_CUSTOM_COLORS) {
+          const dot = document.createElement('button');
+          dot.type = 'button';
+          dot.className = 'cat-color-dot';
+          if (draftColor.toLowerCase() === hex.toLowerCase()) dot.classList.add('active');
+          dot.style.background = hex;
+          dot.setAttribute('aria-label', `Colore ${hex}`);
+          dot.addEventListener('click', () => {
+            draftColor = hex;
+            refreshUI();
+          });
+          colorRow.appendChild(dot);
+        }
+
+        btnTabSvg.classList.toggle('active', activeTab === 'svg');
+        btnTabEmoji.classList.toggle('active', activeTab === 'emoji');
+        svgGrid.classList.toggle('hidden', activeTab !== 'svg');
+        emojiPane.classList.toggle('hidden', activeTab !== 'emoji');
+
+        svgGrid.replaceChildren();
+        for (const item of CATEGORY_PRESET_ICONS) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'cat-symbol-btn';
+          if (draftIconType === 'svg' && draftIconValue === item.key) b.classList.add('active');
+          b.setAttribute('aria-label', item.label);
+          b.title = item.label;
+          b.appendChild(createCategorySvgIcon(item.key));
+          b.addEventListener('click', () => {
+            draftIconType = 'svg';
+            draftIconValue = item.key;
+            refreshUI();
+          });
+          svgGrid.appendChild(b);
+        }
+
+        emojiGrid.replaceChildren();
+        for (const em of CATEGORY_QUICK_EMOJIS) {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'cat-symbol-btn is-emoji';
+          if (draftIconType === 'emoji' && draftIconValue === em) b.classList.add('active');
+          b.textContent = em;
+          b.setAttribute('aria-label', `Emoji ${em}`);
+          b.addEventListener('click', () => {
+            draftIconType = 'emoji';
+            draftIconValue = em;
+            emojiInput.value = em;
+            refreshUI();
+          });
+          emojiGrid.appendChild(b);
+        }
+      };
+
+      nameInput.addEventListener('input', () => {
+        previewTitle.textContent = nameInput.value.trim() || 'Nuova categoria';
+      });
+
+      btnTabSvg.addEventListener('click', () => {
+        activeTab = 'svg';
+        if (draftIconType !== 'svg') {
+          draftIconType = 'svg';
+          draftIconValue = 'folder';
+        }
+        refreshUI();
+      });
+
+      btnTabEmoji.addEventListener('click', () => {
+        activeTab = 'emoji';
+        if (draftIconType !== 'emoji') {
+          draftIconType = 'emoji';
+          draftIconValue = emojiInput.value.trim() || CATEGORY_QUICK_EMOJIS[0];
+          emojiInput.value = draftIconValue;
+        }
+        refreshUI();
+      });
+
+      emojiInput.addEventListener('input', () => {
+        const picked = extractLatestGrapheme(emojiInput.value);
+        if (picked) {
+          draftIconType = 'emoji';
+          draftIconValue = picked;
+          emojiInput.value = picked;
+          refreshUI();
+        }
+      });
+
+      refreshUI();
+      if (!isEditing && !initialName) {
+        setTimeout(() => nameInput.focus(), 50);
+      }
+    },
+    actions: [
+      { label: 'Annulla', className: 'btn btn-secondary', onClick: closeModal },
+      {
+        label: isEditing ? 'Salva' : 'Crea categoria',
+        className: 'btn btn-primary',
+        onClick: async () => {
+          const name = isEditing ? editingCategory : $('modal-cat-name-input').value.trim();
+          const errEl = $('modal-cat-err');
+          errEl.classList.add('hidden');
+
+          if (!name) {
+            errEl.textContent = 'Inserisci il nome della categoria.';
+            errEl.classList.remove('hidden');
+            return;
+          }
+
+          if (!isEditing) {
+            const exists = state.vaultData.categories.some(
+              (c) => c.toLowerCase() === name.toLowerCase()
+            );
+            if (exists) {
+              errEl.textContent = 'Esiste già una categoria con questo nome.';
+              errEl.classList.remove('hidden');
+              return;
+            }
+            state.vaultData.categories.push(name);
+          }
+
+          const currentMeta = normalizeCategoryMeta(state.vaultData.categoryMeta);
+          currentMeta[name] = {
+            iconType: draftIconType,
+            iconValue: draftIconValue,
+            color: draftColor,
+          };
+          state.vaultData.categoryMeta = normalizeCategoryMeta(currentMeta);
+
+          await persistVaultChanges(true);
+          closeModal();
+          if (typeof onSaved === 'function') {
+            onSaved(name);
+          }
+          showToast(
+            isEditing ? `Categoria "${name}" aggiornata` : `Categoria "${name}" aggiunta`
+          );
+        },
+      },
+    ],
+  });
 }
 
 function renderEditorLogoPreview() {
@@ -1581,6 +2174,7 @@ function openLogoPickerModal() {
             b.keywords.some((kw) => kw.includes(q))
           );
         });
+        items.sort((a, b) => a.name.localeCompare(b.name, 'it', { sensitivity: 'base' }));
 
         if (items.length === 0) {
           const emptyP = document.createElement('p');
@@ -2108,8 +2702,6 @@ function buildDraftAccountsFromEntry(entry) {
 function openEditorView(entryId = null, options = {}) {
   state.editingEntryId = entryId;
   $('editor-error').classList.add('hidden');
-  $('quick-cat-row').classList.add('hidden');
-  $('quick-cat-input').value = '';
   $('entry-title').required = true;
 
   if (entryId) {
@@ -2118,7 +2710,7 @@ function openEditorView(entryId = null, options = {}) {
 
     $('editor-heading').textContent = 'Modifica voce';
     $('entry-title').value = entry.title;
-    populateCategorySelect(entry.category);
+    setEditorCategory(entry.category);
     $('entry-favorite').checked = entry.favorite;
     $('entry-url').value = entry.url;
     state.editorIcon = entry.icon ? { ...entry.icon } : null;
@@ -2147,7 +2739,7 @@ function openEditorView(entryId = null, options = {}) {
         : state.vaultData.categories.includes('Importanti')
           ? 'Importanti'
           : state.vaultData.categories[0] || PROTECTED_CATEGORY;
-    populateCategorySelect(defaultCat);
+    setEditorCategory(defaultCat);
     $('entry-favorite').checked = false;
     $('entry-url').value = '';
     state.editorIcon = null;
@@ -2349,14 +2941,41 @@ function renderSettingsQuickEmails() {
 function renderSettingsCategories() {
   const container = $('settings-categories-list');
   container.replaceChildren();
+  const layout = computeDashboardCategoryLayout(state.vaultData.categories);
 
-  for (const cat of state.vaultData.categories) {
+  for (const { name: cat, isPredefined } of layout) {
+    const visual = getCategoryVisual(cat);
     const pill = document.createElement('span');
     pill.className = 'cat-pill';
 
+    const badge = document.createElement('span');
+    badge.className = 'cat-pill-badge';
+    badge.style.background = visual.color;
+    badge.appendChild(createCategorySymbolElement(visual));
+
     const label = document.createElement('span');
     label.textContent = cat;
-    pill.appendChild(label);
+
+    if (isPredefined) {
+      const mainWrap = document.createElement('span');
+      mainWrap.className = 'cat-pill-main';
+      mainWrap.append(badge, label);
+      pill.appendChild(mainWrap);
+    } else {
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'cat-pill-edit-btn';
+      editBtn.title = `Personalizza ${cat}`;
+      editBtn.setAttribute('aria-label', `Personalizza simbolo e colore per ${cat}`);
+      editBtn.append(badge, label);
+      editBtn.addEventListener('click', () => {
+        openCategoryEditorModal({
+          editingCategory: cat,
+          onSaved: () => renderSettingsCategories(),
+        });
+      });
+      pill.appendChild(editBtn);
+    }
 
     if (cat !== PROTECTED_CATEGORY) {
       const btn = document.createElement('button');
@@ -2388,6 +3007,9 @@ function confirmRemoveCategory(categoryName) {
         className: 'btn btn-danger',
         onClick: async () => {
           state.vaultData.categories = state.vaultData.categories.filter((c) => c !== categoryName);
+          if (state.vaultData.categoryMeta && state.vaultData.categoryMeta[categoryName]) {
+            delete state.vaultData.categoryMeta[categoryName];
+          }
           for (const entry of state.vaultData.entries) {
             if (entry.category === categoryName) {
               entry.category = PROTECTED_CATEGORY;
@@ -3087,32 +3709,15 @@ function bindEvents() {
     }
   });
 
+  $('btn-choose-category').addEventListener('click', openCategoryPickerModal);
+
   $('btn-quick-add-cat').addEventListener('click', () => {
-    const row = $('quick-cat-row');
-    row.classList.toggle('hidden');
-    if (!row.classList.contains('hidden')) {
-      $('quick-cat-input').focus();
-    }
-  });
-
-  $('quick-cat-input').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      $('quick-cat-confirm').click();
-    }
-  });
-
-  $('quick-cat-confirm').addEventListener('click', async () => {
-    const name = $('quick-cat-input').value.trim();
-    if (!name) return;
-    if (!state.vaultData.categories.includes(name)) {
-      state.vaultData.categories.push(name);
-      await persistVaultChanges(true);
-    }
-    populateCategorySelect(name);
-    $('quick-cat-input').value = '';
-    $('quick-cat-row').classList.add('hidden');
-    showToast(`Categoria "${name}" aggiunta`);
+    openCategoryEditorModal({
+      onSaved: (createdName) => {
+        setEditorCategory(createdName);
+        renderEditorLogoPreview();
+      },
+    });
   });
 
   // Vista Impostazioni
@@ -3195,19 +3800,20 @@ function bindEvents() {
     }
   });
 
-  $('btn-add-category').addEventListener('click', async () => {
+  $('btn-add-category').addEventListener('click', () => {
     const input = $('new-category-input');
-    const name = input.value.trim();
-    if (!name) return;
-    if (state.vaultData.categories.includes(name)) {
+    const prefill = input.value.trim();
+    if (prefill && state.vaultData.categories.some((c) => c.toLowerCase() === prefill.toLowerCase())) {
       showToast('Categoria già esistente');
       return;
     }
-    state.vaultData.categories.push(name);
-    await persistVaultChanges(true);
-    input.value = '';
-    renderSettingsCategories();
-    showToast(`Categoria "${name}" aggiunta`);
+    openCategoryEditorModal({
+      initialName: prefill,
+      onSaved: () => {
+        input.value = '';
+        renderSettingsCategories();
+      },
+    });
   });
 
   $('new-quick-email-input').addEventListener('keydown', (e) => {

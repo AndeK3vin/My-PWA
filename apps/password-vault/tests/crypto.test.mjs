@@ -15,6 +15,9 @@ import {
   findDuplicatePasswords,
   createEmptyVaultData,
   normalizeIcon,
+  normalizeCategoryMeta,
+  computeDashboardCategoryLayout,
+  DEFAULT_CATEGORIES,
   DEFAULT_PBKDF2_ITERATIONS,
 } from '../crypto.js';
 import { BRAND_ICONS, suggestBrandIconForTitle } from '../brand-icons.js';
@@ -728,4 +731,124 @@ test('impostazioni Aspetto & Stile: default, retrocompatibilità legacy, sanitiz
   assert.equal(restored.uiAnimations, true);
   assert.equal(restored.uiTileStagger, false);
   assert.equal(restored.uiSheetModals, true);
+});
+
+test('layout griglia dashboard: categorie aggiunte sotto le predefinite e adattamento Varie', () => {
+  // 0 aggiunte -> Varie rettangolare a tutta larghezza
+  const layout0 = computeDashboardCategoryLayout(DEFAULT_CATEGORIES);
+  assert.deepEqual(
+    layout0.map((x) => [x.name, x.spanFull]),
+    [
+      ['Importanti', false],
+      ['Mail', false],
+      ['Gaming', false],
+      ['Finanza', false],
+      ['Varie', true],
+    ]
+  );
+
+  // 1 aggiunta -> Varie diventa quadrato e la nuova è di fianco
+  const layout1 = computeDashboardCategoryLayout([...DEFAULT_CATEGORIES, 'Viaggi']);
+  assert.deepEqual(
+    layout1.map((x) => [x.name, x.spanFull]),
+    [
+      ['Importanti', false],
+      ['Mail', false],
+      ['Gaming', false],
+      ['Finanza', false],
+      ['Varie', false],
+      ['Viaggi', false],
+    ]
+  );
+
+  // 2 aggiunte (anche passate in ordine sparso) -> predefinite prima, Varie torna rettangolare, le 2 custom sotto
+  const layout2 = computeDashboardCategoryLayout(['Lavoro', ...DEFAULT_CATEGORIES, 'Viaggi']);
+  assert.deepEqual(
+    layout2.map((x) => [x.name, x.spanFull]),
+    [
+      ['Importanti', false],
+      ['Mail', false],
+      ['Gaming', false],
+      ['Finanza', false],
+      ['Varie', true],
+      ['Lavoro', false],
+      ['Viaggi', false],
+    ]
+  );
+
+  // 3 aggiunte -> Varie quadrato con C1, poi C2+C3 sotto (zero spazi vuoti)
+  const layout3 = computeDashboardCategoryLayout([...DEFAULT_CATEGORIES, 'C1', 'C2', 'C3']);
+  assert.equal(layout3.every((x) => !x.spanFull), true);
+  assert.deepEqual(
+    layout3.slice(4).map((x) => x.name),
+    ['Varie', 'C1', 'C2', 'C3']
+  );
+
+  // Caso con una predefinita rimossa (4 predefinite + 1 custom -> l'unica custom prende tutta la riga finale)
+  const layout4B = computeDashboardCategoryLayout(['Importanti', 'Mail', 'Gaming', 'Varie', 'Extra']);
+  assert.deepEqual(
+    layout4B.map((x) => [x.name, x.spanFull]),
+    [
+      ['Importanti', false],
+      ['Mail', false],
+      ['Gaming', false],
+      ['Varie', false],
+      ['Extra', true],
+    ]
+  );
+});
+
+test('categoryMeta (simboli SVG, emoji iPhone, colori): sanitizzazione, cifratura e merge backup', async () => {
+  const cleaned = normalizeCategoryMeta({
+    Viaggi: { iconType: 'emoji', iconValue: '✈️', color: '#06B6D4' },
+    Lavoro: { iconType: 'svg', iconValue: 'briefcase', color: '#EC4899' },
+    Invalida: { iconType: 'svg', iconValue: '<script>', color: 'red' },
+    Bandiera: { iconType: 'emoji', iconValue: '🇮🇹', color: '#14b8a6' },
+  });
+
+  assert.deepEqual(cleaned.Viaggi, { iconType: 'emoji', iconValue: '✈️', color: '#06b6d4' });
+  assert.deepEqual(cleaned.Lavoro, { iconType: 'svg', iconValue: 'briefcase', color: '#ec4899' });
+  assert.deepEqual(cleaned.Bandiera, { iconType: 'emoji', iconValue: '🇮🇹', color: '#14b8a6' });
+  assert.equal(cleaned.Invalida, undefined);
+
+  const data = createEmptyVaultData();
+  data.categories.push('Viaggi', 'Lavoro');
+  data.categoryMeta = cleaned;
+
+  const { envelope } = await createEncryptedVault('CatMeta!1', data, FAST_OPTS);
+  const serialized = serializeEnvelope(envelope);
+  assert.equal(serialized.includes('Viaggi'), false);
+  assert.equal(serialized.includes('briefcase'), false);
+
+  const unlocked = await unlockVault(parseAndValidateEnvelope(serialized), 'CatMeta!1');
+  assert.deepEqual(unlocked.data.categoryMeta.Viaggi, {
+    iconType: 'emoji',
+    iconValue: '✈️',
+    color: '#06b6d4',
+  });
+  assert.deepEqual(unlocked.data.categoryMeta.Lavoro, {
+    iconType: 'svg',
+    iconValue: 'briefcase',
+    color: '#ec4899',
+  });
+  // Categoria non presente in categories viene esclusa dal meta pulito
+  assert.equal(unlocked.data.categoryMeta.Bandiera, undefined);
+
+  // Merge: preserva lo stile locale esistente e importa quello delle nuove categorie
+  const localBase = createEmptyVaultData();
+  localBase.categories.push('Viaggi');
+  localBase.categoryMeta = {
+    Viaggi: { iconType: 'svg', iconValue: 'plane', color: '#14b8a6' },
+  };
+  const merged = mergeVaultData(localBase, unlocked.data);
+  assert.deepEqual(merged.data.categoryMeta.Viaggi, {
+    iconType: 'svg',
+    iconValue: 'plane',
+    color: '#14b8a6',
+  });
+  assert.deepEqual(merged.data.categoryMeta.Lavoro, {
+    iconType: 'svg',
+    iconValue: 'briefcase',
+    color: '#ec4899',
+  });
 });
