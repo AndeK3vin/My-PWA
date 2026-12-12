@@ -12,21 +12,26 @@
 
 export const VAULT_APP_ID = 'pw-vault';
 export const VAULT_FORMAT_VERSION = 1;
-export const VAULT_SCHEMA_VERSION = 3;
+export const VAULT_SCHEMA_VERSION = 4;
 export const DEFAULT_PBKDF2_ITERATIONS = 600000;
 export const MIN_PBKDF2_ITERATIONS = 100000;
 export const PASSWORD_SLOT_TYPE = 'pbkdf2-aes-gcm';
 export const PRF_SLOT_TYPE = 'webauthn-prf-aes-gcm';
 
 export const DEFAULT_CATEGORIES = [
-  'Email',
-  'Banche',
-  'Lavoro',
-  'Social',
-  'Acquisti',
-  'Dispositivi & Wi-Fi',
-  'Altro',
+  'Importanti',
+  'Mail',
+  'Gaming',
+  'Finanza',
+  'Varie',
 ];
+
+const LEGACY_CATEGORY_MAP = {
+  Email: 'Mail',
+  Banche: 'Finanza',
+  Altro: 'Varie',
+};
+const LEGACY_UNUSED_DEFAULTS = new Set(['Lavoro', 'Social', 'Acquisti', 'Dispositivi & Wi-Fi']);
 
 const SALT_BYTE_LENGTH = 16;
 const IV_BYTE_LENGTH = 12;
@@ -241,7 +246,7 @@ export function normalizeEntry(raw) {
   return {
     id,
     title: String(raw?.title ?? '').trim(),
-    category: String(raw?.category ?? 'Altro').trim() || 'Altro',
+    category: String(raw?.category ?? 'Varie').trim() || 'Varie',
     url: String(raw?.url ?? '').trim(),
     favorite: Boolean(raw?.favorite),
     accounts,
@@ -255,21 +260,46 @@ export function normalizeVaultData(raw) {
     return createEmptyVaultData();
   }
 
-  const categorySet = new Set();
-  const sourceCategories =
-    Array.isArray(raw.categories) && raw.categories.length > 0
-      ? raw.categories
-      : DEFAULT_CATEGORIES;
-
-  for (const cat of sourceCategories) {
-    const clean = String(cat ?? '').trim();
-    if (clean) categorySet.add(clean);
-  }
-  if (!categorySet.has('Altro')) {
-    categorySet.add('Altro');
-  }
-
+  const isLegacySchema = typeof raw.schemaVersion !== 'number' || raw.schemaVersion < 4;
   const entries = Array.isArray(raw.entries) ? raw.entries.map(normalizeEntry) : [];
+
+  if (isLegacySchema) {
+    for (const entry of entries) {
+      if (LEGACY_CATEGORY_MAP[entry.category]) {
+        entry.category = LEGACY_CATEGORY_MAP[entry.category];
+      }
+    }
+  }
+
+  const categorySet = new Set();
+  if (isLegacySchema) {
+    for (const defCat of DEFAULT_CATEGORIES) {
+      categorySet.add(defCat);
+    }
+    if (Array.isArray(raw.categories)) {
+      for (const cat of raw.categories) {
+        const clean = String(cat ?? '').trim();
+        if (!clean) continue;
+        const mapped = LEGACY_CATEGORY_MAP[clean] || clean;
+        if (!LEGACY_UNUSED_DEFAULTS.has(mapped)) {
+          categorySet.add(mapped);
+        }
+      }
+    }
+  } else {
+    const sourceCategories =
+      Array.isArray(raw.categories) && raw.categories.length > 0
+        ? raw.categories
+        : DEFAULT_CATEGORIES;
+    for (const cat of sourceCategories) {
+      const clean = String(cat ?? '').trim();
+      if (clean) categorySet.add(clean);
+    }
+    if (!categorySet.has('Varie')) {
+      categorySet.add('Varie');
+    }
+  }
+
   for (const entry of entries) {
     if (entry.category && !categorySet.has(entry.category)) {
       categorySet.add(entry.category);

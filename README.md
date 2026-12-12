@@ -20,7 +20,7 @@ My-PWA/
 │   │   ├── webauthn.js       # Modulo WebAuthn + estensione PRF per sblocco rapido con Face ID su iOS
 │   │   ├── storage.js        # Persistenza cifrata su IndexedDB e stato backup/lockout
 │   │   ├── manifest.json     # Configurazione PWA (PW Vault, standalone, icone)
-│   │   ├── sw.js             # Service Worker 100% offline (pw-vault-v1.5.0) con bypass cache HTTP e banner aggiornamento
+│   │   ├── sw.js             # Service Worker 100% offline (pw-vault-v1.6.0) con bypass cache HTTP e banner aggiornamento
 │   │   ├── icon.svg          # Icona vettoriale
 │   │   ├── icon-180.png      # Icona Apple Touch 180x180 per schermata Home iOS
 │   │   ├── icon-512.png      # Icona PWA 512x512
@@ -44,7 +44,7 @@ My-PWA/
 
 | App | Cartella | Link diretto (HTTPS) | Stato | Descrizione |
 | :--- | :--- | :--- | :--- | :--- |
-| **PW Vault** | `apps/password-vault/` | `https://andek3vin.github.io/My-PWA/apps/password-vault/` | Attiva (`v1.5.0`) | Gestore password personale cifrato in locale (`PBKDF2` + `AES-256-GCM`, `KEK/DEK`), con sblocco rapido Face ID (WebAuthn PRF), editor a riquadri multi-account (`Account #1`, `Account #2`, …) con campi personalizzati sincronizzati, selettore email rapide, categorie, ricerca, controllo duplicati, auto-distruzione locale opzionale, banner aggiornamento e backup `.vault.json` completo. |
+| **PW Vault** | `apps/password-vault/` | `https://andek3vin.github.io/My-PWA/apps/password-vault/` | Attiva (`v1.6.0`) | Gestore password personale cifrato in locale (`PBKDF2` + `AES-256-GCM`, `KEK/DEK`), con sblocco rapido Face ID, dashboard categorie colorate (`Importanti`, `Mail`, `Gaming`, `Finanza`, `Varie`), barra 50/50 `Tutte / Preferiti`, editor multi-account a riquadri, selettore email rapide, ricerca, duplicati, auto-distruzione locale opzionale e backup `.vault.json` completo. |
 | **Test PWA** | `apps/test-pwa/` | `https://andek3vin.github.io/My-PWA/apps/test-pwa/` | Attiva (test) | App di prova per verificare pubblicazione HTTPS, installazione in Home e storage locale offline. |
 
 *(Le prossime app — come la gestione password e la dieta — verranno aggiunte ognuna in una propria sottocartella dentro `apps/`.)*

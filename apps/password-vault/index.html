@@ -112,7 +112,7 @@
         Importa da backup (.vault.json)
       </button>
 
-      <p class="version-footnote">PW Vault <span class="app-version">v1.5.0</span> · 100% locale e offline</p>
+      <p class="version-footnote">PW Vault <span class="app-version">v1.6.0</span> · 100% locale e offline</p>
     </div>
   </section>
 
@@ -156,7 +156,7 @@
         </button>
       </form>
 
-      <p class="version-footnote">PW Vault <span class="app-version">v1.5.0</span> · Cifratura AES-256-GCM</p>
+      <p class="version-footnote">PW Vault <span class="app-version">v1.6.0</span> · Cifratura AES-256-GCM</p>
     </div>
   </section>
 
@@ -166,7 +166,7 @@
       <div class="header-top">
         <div class="brand-group">
           <h1 class="brand-title">PW Vault</h1>
-          <span class="version-pill app-version">v1.5.0</span>
+          <span class="version-pill app-version">v1.6.0</span>
         </div>
 
         <div class="header-actions">
@@ -198,28 +198,37 @@
         <button id="search-clear" type="button" class="search-clear hidden" aria-label="Pulisci ricerca">✕</button>
       </div>
 
-      <!-- Filtri rapidi per categorie, preferiti e duplicati -->
-      <div id="category-chips" class="chips-bar" role="tablist" aria-label="Filtro categorie"></div>
+      <!-- Barra doppia 50% / 50%: Tutte e Preferiti -->
+      <div class="dual-tabs" role="tablist" aria-label="Vista rapida">
+        <button id="tab-all" type="button" class="dual-tab" role="tab" aria-selected="false">
+          Tutte <span id="tab-all-count" class="dual-tab-count">0</span>
+        </button>
+        <button id="tab-favorites" type="button" class="dual-tab" role="tab" aria-selected="false">
+          ★ Preferiti <span id="tab-fav-count" class="dual-tab-count">0</span>
+        </button>
+      </div>
     </header>
 
     <main class="main-content">
-      <!-- Promemoria backup manuale -->
-      <div id="backup-banner" class="backup-banner hidden" role="status">
-        <div class="backup-banner-text">
-          <strong>Promemoria backup</strong>
-          <p id="backup-banner-msg"></p>
-        </div>
-        <button id="banner-export-btn" type="button" class="btn btn-primary btn-compact">
-          Esporta ora
-        </button>
+      <!-- Dashboard categorie a quadrati colorati -->
+      <div id="home-dashboard" class="home-dashboard">
+        <div id="categories-grid" class="categories-grid"></div>
+        <button id="dashboard-duplicates-pill" type="button" class="duplicates-row hidden"></button>
       </div>
 
-      <div id="list-summary" class="list-summary"></div>
-      <div id="entries-list" class="entries-list"></div>
+      <!-- Lista voci minimale (quando clicchi Tutte, Preferiti, una Categoria o usi Trova) -->
+      <div id="home-list-section" class="hidden">
+        <div id="list-context-bar" class="list-context-bar">
+          <button id="btn-back-dashboard" type="button" class="btn-text">← Categorie</button>
+          <span id="list-context-title" class="list-context-title"></span>
+          <span id="list-summary" class="list-summary-inline"></span>
+        </div>
+        <div id="entries-list" class="entries-list minimal"></div>
 
-      <div id="empty-state" class="empty-state hidden">
-        <p id="empty-state-title" class="empty-title">Nessuna voce salvata</p>
-        <p id="empty-state-desc" class="muted">Tocca "+ Nuova" in alto per salvare la tua prima password.</p>
+        <div id="empty-state" class="empty-state hidden">
+          <p id="empty-state-title" class="empty-title">Nessuna voce salvata</p>
+          <p id="empty-state-desc" class="muted">Tocca "+ Nuova" in alto per salvare la tua prima password.</p>
+        </div>
       </div>
     </main>
   </section>
@@ -340,7 +349,7 @@
     <header class="sticky-header sub-header">
       <button id="settings-back" type="button" class="btn-text">← Indietro</button>
       <h2 class="sub-title">Impostazioni &amp; Backup</h2>
-      <span class="version-pill app-version">v1.5.0</span>
+      <span class="version-pill app-version">v1.6.0</span>
     </header>
 
     <main class="main-content stack">
@@ -352,6 +361,7 @@
           <h3>💾 Backup cifrato completo (.vault.json)</h3>
         </div>
         <p id="settings-backup-status" class="muted small-text"></p>
+        <div id="settings-backup-reminder" class="info-box warning hidden"></div>
         <p id="settings-backup-folder-hint" class="backup-folder-hint hidden"></p>
         <div class="button-grid">
           <button id="btn-export-backup" type="button" class="btn btn-primary btn-full">
@@ -529,7 +539,7 @@
           <h3>🔄 Aggiornamento applicazione</h3>
         </div>
         <p class="muted small-text">
-          Versione installata: <strong class="app-version">v1.5.0</strong>. Controlla manualmente se è presente una versione più recente su GitHub Pages (i tuoi dati locali restano intatti).
+          Versione installata: <strong class="app-version">v1.6.0</strong>. Controlla manualmente se è presente una versione più recente su GitHub Pages (i tuoi dati locali restano intatti).
         </p>
         <button id="btn-check-update" type="button" class="btn btn-secondary btn-full">
           Controlla aggiornamenti
@@ -550,7 +560,7 @@
       </section>
 
       <p class="version-footnote">
-        PW Vault <span class="app-version">v1.5.0</span> · PBKDF2-SHA256 (600.000) + AES-256-GCM
+        PW Vault <span class="app-version">v1.6.0</span> · PBKDF2-SHA256 (600.000) + AES-256-GCM
       </p>
     </main>
   </section>

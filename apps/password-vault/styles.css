@@ -314,50 +314,156 @@ body {
   cursor: pointer;
 }
 
-/* Chips categorie */
-.chips-bar {
+/* Barra doppia 50% / 50%: Tutte e Preferiti */
+.dual-tabs {
   max-width: 680px;
   margin: 10px auto 0;
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding-bottom: 2px;
-  scrollbar-width: none;
-}
-
-.chips-bar::-webkit-scrollbar {
-  display: none;
-}
-
-.chip {
-  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--surface-subtle);
   border: 1px solid var(--border);
-  background: var(--surface);
+}
+
+.dual-tab {
+  min-height: 36px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
   color: var(--text);
-  border-radius: 999px;
-  padding: 7px 13px;
-  font-size: 0.86rem;
-  font-weight: 500;
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   cursor: pointer;
-  min-height: 34px;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
-.chip.active {
+.dual-tab.active {
   background: var(--accent);
-  border-color: var(--accent);
   color: #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 122, 255, 0.28);
 }
 
-.chip.chip-warning {
-  border-color: rgba(255, 149, 0, 0.45);
-  color: var(--warning-text);
+.dual-tab-count {
+  font-size: 0.78rem;
+  font-weight: 700;
+  opacity: 0.8;
+}
+
+/* Dashboard quadrati categorie */
+.categories-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.category-tile {
+  position: relative;
+  border: 1px solid var(--tile-border);
+  background: var(--tile-bg);
+  border-radius: 20px;
+  padding: 16px;
+  min-height: 142px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: var(--shadow);
+  transition: transform 0.12s ease;
+}
+
+.category-tile:active {
+  transform: scale(0.97);
+}
+
+.category-tile.span-full {
+  grid-column: 1 / -1;
+  min-height: 112px;
+}
+
+.tile-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  width: 100%;
+}
+
+.tile-icon-circle {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  background: var(--tile-color);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 12px var(--tile-glow);
+}
+
+.tile-icon-circle svg {
+  width: 24px;
+  height: 24px;
+}
+
+.tile-count {
+  font-size: 1.85rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  color: var(--text);
+}
+
+.tile-name {
+  font-size: 1.04rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  margin-top: 12px;
+}
+
+.duplicates-row {
+  width: 100%;
+  margin-top: 12px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 149, 0, 0.35);
   background: var(--warning-bg);
+  color: var(--warning-text);
+  font-family: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
 }
 
-.chip.chip-warning.active {
-  background: #ff9500;
-  border-color: #ff9500;
-  color: #ffffff;
+.list-context-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 2px;
+}
+
+.list-context-title {
+  font-weight: 700;
+  font-size: 0.98rem;
+  color: var(--text);
+}
+
+.list-summary-inline {
+  font-size: 0.82rem;
+  color: var(--muted);
 }
 
 /* Contenuto principale */
@@ -558,6 +664,34 @@ body {
 
 .entry-card:active {
   transform: scale(0.985);
+}
+
+.entries-list.minimal {
+  gap: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+
+.entries-list.minimal .entry-card {
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
+  padding: 11px 14px;
+}
+
+.entries-list.minimal .entry-card:last-child {
+  border-bottom: none;
+}
+
+.entries-list.minimal .entry-avatar {
+  flex: 0 0 34px;
+  height: 34px;
+  border-radius: 9px;
+  font-size: 0.92rem;
 }
 
 .entry-avatar {

@@ -198,6 +198,8 @@ test('mergeVaultData unisce voci per id e mantiene la più recente', () => {
   });
   assert.equal(data.entries.length, 3);
   assert.equal(data.categories.includes('Casa'), true);
+  assert.equal(data.categories.includes('Mail'), true);
+  assert.equal(data.categories.includes('Varie'), true);
 
   const byId = new Map(data.entries.map((e) => [e.id, e]));
   assert.equal(byId.get('same-older').title, 'Aggiornata da backup');
@@ -564,4 +566,63 @@ test('quickEmails cifrate nel backup e unite senza duplicati case-insensitive', 
     'lavoro@esempio.test',
     'terza@esempio.test',
   ]);
+});
+
+test('migrazione v3 -> v4: mappa categorie predefinite e preserva categorie usate o custom', async () => {
+  const legacyV3 = {
+    schemaVersion: 3,
+    categories: ['Email', 'Banche', 'Lavoro', 'Social', 'Altro', 'Università'],
+    entries: [
+      {
+        id: 'v3-1',
+        title: 'Gmail',
+        category: 'Email',
+        accounts: [{ id: 'a1', email: 'a@esempio.test', password: 'p1' }],
+      },
+      {
+        id: 'v3-2',
+        title: 'Intesa',
+        category: 'Banche',
+        accounts: [{ id: 'a2', username: 'user', password: 'p2' }],
+      },
+      {
+        id: 'v3-3',
+        title: 'Portineria',
+        category: 'Altro',
+        accounts: [{ id: 'a3', password: 'p3' }],
+      },
+      {
+        id: 'v3-4',
+        title: 'Portale Ateneo',
+        category: 'Università',
+        accounts: [{ id: 'a4', username: 'studente', password: 'p4' }],
+      },
+      {
+        id: 'v3-5',
+        title: 'Ufficio',
+        category: 'Lavoro',
+        accounts: [{ id: 'a5', username: 'dev', password: 'p5' }],
+      },
+    ],
+  };
+
+  const { envelope } = await createEncryptedVault('MigrateV4!1', legacyV3, FAST_OPTS);
+  const unlocked = await unlockVault(envelope, 'MigrateV4!1');
+
+  assert.equal(unlocked.data.categories.includes('Importanti'), true);
+  assert.equal(unlocked.data.categories.includes('Mail'), true);
+  assert.equal(unlocked.data.categories.includes('Gaming'), true);
+  assert.equal(unlocked.data.categories.includes('Finanza'), true);
+  assert.equal(unlocked.data.categories.includes('Varie'), true);
+  assert.equal(unlocked.data.categories.includes('Università'), true);
+  // 'Social' era vuota e viene rimossa, mentre 'Lavoro' aveva una voce quindi resta preservata
+  assert.equal(unlocked.data.categories.includes('Social'), false);
+  assert.equal(unlocked.data.categories.includes('Lavoro'), true);
+
+  const byId = new Map(unlocked.data.entries.map((e) => [e.id, e]));
+  assert.equal(byId.get('v3-1').category, 'Mail');
+  assert.equal(byId.get('v3-2').category, 'Finanza');
+  assert.equal(byId.get('v3-3').category, 'Varie');
+  assert.equal(byId.get('v3-4').category, 'Università');
+  assert.equal(byId.get('v3-5').category, 'Lavoro');
 });

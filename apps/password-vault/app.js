@@ -44,8 +44,8 @@ import {
   shouldAutoWipeVault,
 } from './storage.js';
 
-const APP_VERSION = 'v1.5.0';
-const PROTECTED_CATEGORY = 'Altro';
+const APP_VERSION = 'v1.6.0';
+const PROTECTED_CATEGORY = 'Varie';
 
 // Stato applicativo (i dati decifrati e la DEK vivono SOLO qui in RAM e vengono azzerati al blocco)
 const state = {
@@ -63,7 +63,7 @@ const state = {
   editorMultiAccount: false,
   editorDraftAccounts: [],
   searchQuery: '',
-  activeFilter: 'ALL', // 'ALL' | 'FAVORITES' | 'DUPLICATES' | <nome categoria>
+  activeFilter: 'DASHBOARD', // 'DASHBOARD' | 'ALL' | 'FAVORITES' | 'DUPLICATES' | <nome categoria>
 
   hiddenAtMs: null,
   inactivityTimerId: null,
@@ -168,6 +168,8 @@ function lockVault(reasonMessage = null) {
   state.editingEntryId = null;
   state.editorMultiAccount = false;
   state.editorDraftAccounts = [];
+  state.searchQuery = '';
+  state.activeFilter = 'DASHBOARD';
   state.hiddenAtMs = null;
 
   clearTimeout(state.inactivityTimerId);
@@ -176,6 +178,8 @@ function lockVault(reasonMessage = null) {
   $('entries-list').replaceChildren();
   $('detail-fields').replaceChildren();
   $('editor-accounts-container').replaceChildren();
+  $('search-input').value = '';
+  $('search-clear').classList.add('hidden');
   $('unlock-password').value = '';
   $('unlock-password').type = 'password';
   $('unlock-error').classList.add('hidden');
@@ -550,12 +554,12 @@ function updateBackupIndicators() {
 
   $('settings-badge').classList.toggle('hidden', !reminder.needed);
 
-  const banner = $('backup-banner');
+  const settingsReminderEl = $('settings-backup-reminder');
   if (reminder.needed) {
-    $('backup-banner-msg').textContent = reminder.message;
-    banner.classList.remove('hidden');
+    settingsReminderEl.textContent = reminder.message;
+    settingsReminderEl.classList.remove('hidden');
   } else {
-    banner.classList.add('hidden');
+    settingsReminderEl.classList.add('hidden');
   }
 
   const statusText = state.backupStatus.lastBackupAt
@@ -573,8 +577,117 @@ function updateBackupIndicators() {
 }
 
 /* =========================================================
- * Rendering vista principale (Lista, Trova, Categorie, Duplicati)
+ * Rendering vista principale (Dashboard Categorie, Tutte/Preferiti, Trova)
  * ========================================================= */
+
+const CATEGORY_VISUALS = {
+  Importanti: {
+    icon: 'crown',
+    color: '#d4a017',
+    bg: 'rgba(212, 160, 23, 0.14)',
+    border: 'rgba(212, 160, 23, 0.38)',
+    glow: 'rgba(212, 160, 23, 0.34)',
+  },
+  Mail: {
+    icon: 'mail',
+    color: '#0ea5e9',
+    bg: 'rgba(14, 165, 233, 0.14)',
+    border: 'rgba(14, 165, 233, 0.36)',
+    glow: 'rgba(14, 165, 233, 0.32)',
+  },
+  Gaming: {
+    icon: 'gamepad',
+    color: '#ff6b00',
+    bg: 'rgba(255, 107, 0, 0.15)',
+    border: 'rgba(255, 107, 0, 0.42)',
+    glow: 'rgba(255, 107, 0, 0.36)',
+  },
+  Finanza: {
+    icon: 'euro',
+    color: '#8b5cf6',
+    bg: 'rgba(139, 92, 246, 0.15)',
+    border: 'rgba(139, 92, 246, 0.38)',
+    glow: 'rgba(139, 92, 246, 0.34)',
+  },
+  Varie: {
+    icon: 'grid',
+    color: '#22c55e',
+    bg: 'rgba(34, 197, 94, 0.14)',
+    border: 'rgba(34, 197, 94, 0.36)',
+    glow: 'rgba(34, 197, 94, 0.32)',
+  },
+};
+
+const DEFAULT_CATEGORY_VISUAL = {
+  icon: 'folder',
+  color: '#14b8a6',
+  bg: 'rgba(20, 184, 166, 0.14)',
+  border: 'rgba(20, 184, 166, 0.35)',
+  glow: 'rgba(20, 184, 166, 0.3)',
+};
+
+function getCategoryVisual(categoryName) {
+  return CATEGORY_VISUALS[categoryName] || DEFAULT_CATEGORY_VISUAL;
+}
+
+function createSvgElement(tag, attrs = {}) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    el.setAttribute(k, String(v));
+  }
+  return el;
+}
+
+function createCategorySvgIcon(iconKey) {
+  const svg = createSvgElement('svg', {
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    'stroke-width': '2.1',
+    'stroke-linecap': 'round',
+    'stroke-linejoin': 'round',
+    'aria-hidden': 'true',
+  });
+
+  if (iconKey === 'crown') {
+    svg.append(
+      createSvgElement('path', { d: 'M3 18h18l-1.5-10-4.5 4-3-6-3 6-4.5-4z' }),
+      createSvgElement('path', { d: 'M5 21h14' })
+    );
+  } else if (iconKey === 'mail') {
+    svg.append(
+      createSvgElement('rect', { x: '3', y: '5', width: '18', height: '14', rx: '2.5' }),
+      createSvgElement('path', { d: 'M3.5 7l8.5 6 8.5-6' })
+    );
+  } else if (iconKey === 'gamepad') {
+    svg.append(
+      createSvgElement('rect', { x: '2.5', y: '7', width: '19', height: '11', rx: '5.5' }),
+      createSvgElement('path', { d: 'M6.5 12.5h4M8.5 10.5v4' }),
+      createSvgElement('circle', { cx: '15.5', cy: '11', r: '1', fill: 'currentColor', stroke: 'none' }),
+      createSvgElement('circle', { cx: '17.5', cy: '13.5', r: '1', fill: 'currentColor', stroke: 'none' })
+    );
+  } else if (iconKey === 'euro') {
+    svg.append(
+      createSvgElement('path', { d: 'M17 6.5a6 6 0 1 0 0 11' }),
+      createSvgElement('path', { d: 'M4.5 10.5h8.5M4.5 13.5h7.5' })
+    );
+  } else if (iconKey === 'grid') {
+    svg.append(
+      createSvgElement('rect', { x: '3.5', y: '3.5', width: '7', height: '7', rx: '2' }),
+      createSvgElement('rect', { x: '13.5', y: '3.5', width: '7', height: '7', rx: '2' }),
+      createSvgElement('rect', { x: '3.5', y: '13.5', width: '7', height: '7', rx: '2' }),
+      createSvgElement('rect', { x: '13.5', y: '13.5', width: '7', height: '7', rx: '2' })
+    );
+  } else {
+    svg.append(
+      createSvgElement('path', {
+        d: 'M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v7.5A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5z',
+      })
+    );
+  }
+
+  return svg;
+}
 
 function getDuplicateMap() {
   if (!state.vaultData) return new Map();
@@ -584,8 +697,17 @@ function getDuplicateMap() {
 function renderMainView() {
   if (!isUnlocked()) return;
   updateBackupIndicators();
-  renderCategoryChips();
-  renderEntriesList();
+  renderDualTabs();
+
+  const showList = state.activeFilter !== 'DASHBOARD' || state.searchQuery.trim().length > 0;
+  $('home-dashboard').classList.toggle('hidden', showList);
+  $('home-list-section').classList.toggle('hidden', !showList);
+
+  if (showList) {
+    renderEntriesList();
+  } else {
+    renderCategoriesGrid();
+  }
 }
 
 function getAccountDisplayLabel(account, index) {
@@ -599,55 +721,92 @@ function getEntryAccountSummary(entry) {
     if (a.email && a.username) return `${a.email} · ${a.username}`;
     return a.email || a.username || a.label || '';
   }
-  return entry.accounts.map((a, idx) => getAccountDisplayLabel(a, idx)).join(' · ');
+  return `${entry.accounts.length} account · ${entry.accounts.map((a, idx) => getAccountDisplayLabel(a, idx)).join(' · ')}`;
 }
 
-function renderCategoryChips() {
-  const container = $('category-chips');
-  container.replaceChildren();
+function renderDualTabs() {
+  const entries = state.vaultData.entries;
+  const favCount = entries.filter((e) => e.favorite).length;
+
+  $('tab-all-count').textContent = String(entries.length);
+  $('tab-fav-count').textContent = String(favCount);
+
+  const allActive = state.activeFilter === 'ALL';
+  const favActive = state.activeFilter === 'FAVORITES';
+  $('tab-all').classList.toggle('active', allActive);
+  $('tab-all').setAttribute('aria-selected', allActive ? 'true' : 'false');
+  $('tab-favorites').classList.toggle('active', favActive);
+  $('tab-favorites').setAttribute('aria-selected', favActive ? 'true' : 'false');
+}
+
+function renderCategoriesGrid() {
+  const grid = $('categories-grid');
+  grid.replaceChildren();
 
   const entries = state.vaultData.entries;
+  const categories = state.vaultData.categories;
+  const oddCount = categories.length % 2 === 1;
+
+  categories.forEach((cat, idx) => {
+    // Conta i servizi (se un servizio ha più account conta come 1)
+    const count = entries.filter((e) => e.category === cat).length;
+    const visual = getCategoryVisual(cat);
+
+    const tile = document.createElement('button');
+    tile.type = 'button';
+    tile.className = 'category-tile';
+    if (oddCount && idx === categories.length - 1) {
+      tile.classList.add('span-full');
+    }
+
+    tile.style.setProperty('--tile-color', visual.color);
+    tile.style.setProperty('--tile-bg', visual.bg);
+    tile.style.setProperty('--tile-border', visual.border);
+    tile.style.setProperty('--tile-glow', visual.glow);
+
+    tile.addEventListener('click', () => {
+      state.activeFilter = cat;
+      renderMainView();
+    });
+
+    const top = document.createElement('div');
+    top.className = 'tile-top';
+
+    const iconCircle = document.createElement('div');
+    iconCircle.className = 'tile-icon-circle';
+    iconCircle.appendChild(createCategorySvgIcon(visual.icon));
+
+    const countEl = document.createElement('span');
+    countEl.className = 'tile-count';
+    countEl.textContent = String(count);
+
+    top.append(iconCircle, countEl);
+
+    const nameEl = document.createElement('div');
+    nameEl.className = 'tile-name';
+    nameEl.textContent = cat;
+
+    tile.append(top, nameEl);
+    grid.appendChild(tile);
+  });
+
+  // Riga discreta per eventuali password duplicate
   const duplicatesMap = getDuplicateMap();
   const duplicateEntryIds = new Set();
   for (const list of duplicatesMap.values()) {
     for (const item of list) duplicateEntryIds.add(item.entryId);
   }
 
-  const favCount = entries.filter((e) => e.favorite).length;
-
-  const chips = [
-    { key: 'ALL', label: `Tutte (${entries.length})` },
-    { key: 'FAVORITES', label: `★ Preferiti (${favCount})` },
-  ];
-
+  const dupBtn = $('dashboard-duplicates-pill');
   if (duplicateEntryIds.size > 0) {
-    chips.push({
-      key: 'DUPLICATES',
-      label: `⚠ Duplicate (${duplicateEntryIds.size})`,
-      warning: true,
-    });
-  } else if (state.activeFilter === 'DUPLICATES') {
-    state.activeFilter = 'ALL';
-  }
-
-  for (const cat of state.vaultData.categories) {
-    const count = entries.filter((e) => e.category === cat).length;
-    chips.push({ key: cat, label: `${cat} (${count})` });
-  }
-
-  for (const item of chips) {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'chip';
-    if (item.warning) btn.classList.add('chip-warning');
-    if (state.activeFilter === item.key) btn.classList.add('active');
-    btn.textContent = item.label;
-    btn.addEventListener('click', () => {
-      state.activeFilter = item.key;
-      renderCategoryChips();
-      renderEntriesList();
-    });
-    container.appendChild(btn);
+    const n = duplicateEntryIds.size;
+    dupBtn.textContent = `⚠ ${n} ${n === 1 ? 'servizio con password duplicata' : 'servizi con password duplicata'} ›`;
+    dupBtn.classList.remove('hidden');
+  } else {
+    dupBtn.classList.add('hidden');
+    if (state.activeFilter === 'DUPLICATES') {
+      state.activeFilter = 'DASHBOARD';
+    }
   }
 }
 
@@ -681,51 +840,72 @@ function renderEntriesList() {
   const listEl = $('entries-list');
   const emptyEl = $('empty-state');
   const summaryEl = $('list-summary');
+  const titleBarEl = $('list-context-title');
   listEl.replaceChildren();
 
   const duplicatesMap = getDuplicateMap();
   const query = state.searchQuery.trim();
 
+  if (state.activeFilter === 'DASHBOARD' && query) {
+    titleBarEl.textContent = 'Risultati ricerca';
+  } else if (state.activeFilter === 'ALL') {
+    titleBarEl.textContent = 'Tutte';
+  } else if (state.activeFilter === 'FAVORITES') {
+    titleBarEl.textContent = 'Preferiti';
+  } else if (state.activeFilter === 'DUPLICATES') {
+    titleBarEl.textContent = 'Password duplicate';
+  } else {
+    titleBarEl.textContent = state.activeFilter;
+  }
+
   let filtered = state.vaultData.entries.filter((entry) => {
     if (state.activeFilter === 'FAVORITES' && !entry.favorite) return false;
     if (state.activeFilter === 'DUPLICATES') {
       if (!entry.accounts.some((a) => a.password && duplicatesMap.has(a.password))) return false;
-    } else if (state.activeFilter !== 'ALL' && state.activeFilter !== 'FAVORITES') {
+    } else if (
+      state.activeFilter !== 'ALL' &&
+      state.activeFilter !== 'FAVORITES' &&
+      state.activeFilter !== 'DASHBOARD'
+    ) {
       if (entry.category !== state.activeFilter) return false;
     }
     return entryMatchesSearch(entry, query);
   });
 
-  filtered.sort((a, b) => {
-    if (a.favorite !== b.favorite) return a.favorite ? -1 : 1;
-    return a.title.localeCompare(b.title, 'it', { sensitivity: 'base' });
-  });
+  // Ordine alfabetico puro per titolo del servizio
+  filtered.sort((a, b) => a.title.localeCompare(b.title, 'it', { sensitivity: 'base' }));
 
   const total = state.vaultData.entries.length;
-  summaryEl.textContent =
-    filtered.length === total
-      ? `${total} ${total === 1 ? 'voce salvata' : 'voci salvate'}`
-      : `${filtered.length} di ${total} voci visualizzate`;
+  summaryEl.textContent = `${filtered.length} ${filtered.length === 1 ? 'servizio' : 'servizi'}`;
 
   if (filtered.length === 0) {
+    listEl.classList.add('hidden');
     emptyEl.classList.remove('hidden');
     if (total === 0) {
       $('empty-state-title').textContent = 'Nessuna password salvata';
       $('empty-state-desc').textContent = 'Tocca "+ Nuova" in alto per aggiungere la tua prima voce.';
     } else {
-      $('empty-state-title').textContent = 'Nessun risultato trovato';
+      $('empty-state-title').textContent = 'Nessun risultato';
       $('empty-state-desc').textContent = query
         ? `Nessuna voce corrisponde a "${query}".`
-        : 'Nessuna voce in questa categoria.';
+        : 'Nessuna voce presente in questa vista.';
     }
     return;
   }
 
+  listEl.classList.remove('hidden');
   emptyEl.classList.add('hidden');
+
+  const showingSingleCategory =
+    state.activeFilter !== 'ALL' &&
+    state.activeFilter !== 'FAVORITES' &&
+    state.activeFilter !== 'DUPLICATES' &&
+    state.activeFilter !== 'DASHBOARD';
 
   for (const entry of filtered) {
     const isDuplicate = entry.accounts.some((a) => a.password && duplicatesMap.has(a.password));
     const qLower = query.toLowerCase();
+    const visual = getCategoryVisual(entry.category);
 
     const card = document.createElement('button');
     card.type = 'button';
@@ -741,6 +921,9 @@ function renderEntriesList() {
 
     const avatar = document.createElement('div');
     avatar.className = 'entry-avatar';
+    avatar.style.background = visual.bg;
+    avatar.style.color = visual.color;
+    avatar.style.borderColor = visual.border;
     avatar.textContent = (entry.title[0] || '?').toUpperCase();
 
     const body = document.createElement('div');
@@ -772,29 +955,28 @@ function renderEntriesList() {
       body.appendChild(userEl);
     }
 
-    const meta = document.createElement('div');
-    meta.className = 'entry-meta';
+    if (!showingSingleCategory || isDuplicate) {
+      const meta = document.createElement('div');
+      meta.className = 'entry-meta';
 
-    const catTag = document.createElement('span');
-    catTag.className = 'tag';
-    catTag.textContent = entry.category;
-    meta.appendChild(catTag);
+      if (!showingSingleCategory) {
+        const catTag = document.createElement('span');
+        catTag.className = 'tag';
+        catTag.textContent = entry.category;
+        meta.appendChild(catTag);
+      }
 
-    if (entry.accounts.length > 1) {
-      const accTag = document.createElement('span');
-      accTag.className = 'tag tag-accent';
-      accTag.textContent = `${entry.accounts.length} account`;
-      meta.appendChild(accTag);
+      if (isDuplicate) {
+        const dupTag = document.createElement('span');
+        dupTag.className = 'tag tag-warning';
+        dupTag.textContent = '⚠ Duplicata';
+        meta.appendChild(dupTag);
+      }
+
+      if (meta.childElementCount > 0) {
+        body.appendChild(meta);
+      }
     }
-
-    if (isDuplicate) {
-      const dupTag = document.createElement('span');
-      dupTag.className = 'tag tag-warning';
-      dupTag.textContent = '⚠ Password duplicata';
-      meta.appendChild(dupTag);
-    }
-
-    body.appendChild(meta);
 
     const chevron = document.createElement('span');
     chevron.className = 'entry-chevron';
@@ -1550,12 +1732,15 @@ function openEditorView(entryId = null, options = {}) {
     $('editor-heading').textContent = 'Nuova voce';
     $('entry-title').value = '';
     const defaultCat =
+      state.activeFilter !== 'DASHBOARD' &&
       state.activeFilter !== 'ALL' &&
       state.activeFilter !== 'FAVORITES' &&
       state.activeFilter !== 'DUPLICATES' &&
       state.vaultData.categories.includes(state.activeFilter)
         ? state.activeFilter
-        : state.vaultData.categories[0] || PROTECTED_CATEGORY;
+        : state.vaultData.categories.includes('Importanti')
+          ? 'Importanti'
+          : state.vaultData.categories[0] || PROTECTED_CATEGORY;
     populateCategorySelect(defaultCat);
     $('entry-favorite').checked = false;
     $('entry-url').value = '';
@@ -1798,7 +1983,7 @@ function confirmRemoveCategory(categoryName) {
             }
           }
           if (state.activeFilter === categoryName) {
-            state.activeFilter = 'ALL';
+            state.activeFilter = 'DASHBOARD';
           }
           await persistVaultChanges(true);
           closeModal();
@@ -2249,7 +2434,30 @@ function bindEvents() {
   $('btn-add-entry').addEventListener('click', () => openEditorView(null));
   $('btn-open-settings').addEventListener('click', openSettingsView);
   $('btn-lock-now').addEventListener('click', () => lockVault('Vault bloccato'));
-  $('banner-export-btn').addEventListener('click', exportBackupFile);
+
+  // Barra 50% / 50% (Tutte / Preferiti) + navigazione Dashboard
+  $('tab-all').addEventListener('click', () => {
+    state.activeFilter = state.activeFilter === 'ALL' ? 'DASHBOARD' : 'ALL';
+    renderMainView();
+  });
+
+  $('tab-favorites').addEventListener('click', () => {
+    state.activeFilter = state.activeFilter === 'FAVORITES' ? 'DASHBOARD' : 'FAVORITES';
+    renderMainView();
+  });
+
+  $('btn-back-dashboard').addEventListener('click', () => {
+    state.activeFilter = 'DASHBOARD';
+    state.searchQuery = '';
+    $('search-input').value = '';
+    $('search-clear').classList.add('hidden');
+    renderMainView();
+  });
+
+  $('dashboard-duplicates-pill').addEventListener('click', () => {
+    state.activeFilter = 'DUPLICATES';
+    renderMainView();
+  });
 
   // Barra Trova
   const searchInput = $('search-input');
@@ -2257,13 +2465,13 @@ function bindEvents() {
   searchInput.addEventListener('input', () => {
     state.searchQuery = searchInput.value;
     searchClear.classList.toggle('hidden', state.searchQuery.length === 0);
-    renderEntriesList();
+    renderMainView();
   });
   searchClear.addEventListener('click', () => {
     searchInput.value = '';
     state.searchQuery = '';
     searchClear.classList.add('hidden');
-    renderEntriesList();
+    renderMainView();
     searchInput.focus();
   });
 
