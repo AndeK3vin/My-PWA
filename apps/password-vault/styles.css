@@ -223,6 +223,10 @@ body {
 .shield-subtitle {
   margin: 0;
   color: var(--muted);
+  font-size: 0.86rem;
+  font-weight: 300;
+  font-style: italic;
+  opacity: 0.84;
 }
 
 /* Banner aggiornamento disponibile */
@@ -256,6 +260,9 @@ body {
 .update-banner-text span {
   color: var(--muted);
   font-size: 0.8rem;
+  font-weight: 300;
+  font-style: italic;
+  opacity: 0.84;
 }
 
 .update-banner-actions {
@@ -276,16 +283,18 @@ body {
 }
 
 .backup-guide {
-  padding: 10px 12px;
+  padding: 11px 13px;
   border-radius: var(--radius-sm);
   background: var(--surface-subtle);
   border: 1px solid var(--border);
-  font-size: 0.83rem;
-  color: var(--muted);
-  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
 }
 
 .backup-guide strong {
+  font-size: 0.88rem;
+  font-weight: 650;
   color: var(--text);
 }
 
@@ -324,9 +333,14 @@ body {
   text-align: center;
 }
 
-.auth-card > .muted {
+.auth-card > .muted,
+.auth-card > .item-subtitle {
   text-align: center;
   margin: 0 0 20px;
+}
+
+.auth-card > .item-subtitle:last-child {
+  margin-bottom: 0;
 }
 
 .app-emblem {
@@ -657,6 +671,12 @@ html[data-glass="on"] .sticky-header {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.card-header-bar.card-header-stack {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
 }
 
 .multi-account-toggle-row {
@@ -1187,10 +1207,29 @@ html[data-glass="on"] .sticky-header {
   gap: 6px;
 }
 
-.field > span {
-  font-size: 0.88rem;
-  font-weight: 600;
-  color: var(--label-text);
+.field > span,
+.field-title {
+  font-size: 0.92rem;
+  font-weight: 650;
+  color: var(--text);
+  line-height: 1.3;
+}
+
+.field-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.item-subtitle {
+  display: block;
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 300;
+  font-style: italic;
+  color: var(--muted);
+  opacity: 0.84;
+  line-height: 1.38;
 }
 
 .req-star {
@@ -1414,6 +1453,10 @@ textarea:focus {
   opacity: 0.55;
 }
 
+.toggle-row-clean {
+  justify-content: space-between;
+}
+
 .toggle-text {
   display: flex;
   flex-direction: column;
@@ -1424,13 +1467,19 @@ textarea:focus {
 
 .toggle-text strong {
   font-size: 0.92rem;
-  font-weight: 600;
+  font-weight: 650;
   color: var(--text);
+  line-height: 1.3;
 }
 
-.toggle-text small {
-  font-size: 0.79rem;
-  line-height: 1.3;
+.toggle-text small,
+.toggle-text .item-subtitle {
+  font-size: 0.8rem;
+  font-weight: 300;
+  font-style: italic;
+  color: var(--muted);
+  opacity: 0.84;
+  line-height: 1.38;
 }
 
 /* Campi personalizzati nell'editor */
@@ -1874,6 +1923,18 @@ html[data-glass="on"] .modal-backdrop {
   border: 1px solid var(--border);
   background: var(--surface-subtle);
   cursor: pointer;
+}
+
+.radio-option > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.radio-option strong {
+  font-size: 0.92rem;
+  font-weight: 650;
+  color: var(--text);
 }
 
 .radio-option input {

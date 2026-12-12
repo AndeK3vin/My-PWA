@@ -24,7 +24,7 @@
     <div class="shield-content">
       <div class="app-emblem" aria-hidden="true">🔒</div>
       <p class="shield-title">PW Vault</p>
-      <p class="shield-subtitle">Contenuto protetto</p>
+      <p class="shield-subtitle item-subtitle">Contenuto protetto</p>
     </div>
   </div>
 
@@ -32,7 +32,7 @@
   <div id="update-banner" class="update-banner hidden" role="status" aria-live="polite">
     <div class="update-banner-text">
       <strong>Nuova versione disponibile</strong>
-      <span>Aggiorna l'app: i tuoi dati locali restano intatti.</span>
+      <span class="item-subtitle">Aggiorna l'app: i tuoi dati locali restano intatti.</span>
     </div>
     <div class="update-banner-actions">
       <button id="btn-apply-update" type="button" class="btn btn-primary btn-compact">Aggiorna</button>
@@ -45,7 +45,7 @@
     <div class="auth-card">
       <div class="app-emblem" aria-hidden="true">🔐</div>
       <h1>PW Vault</h1>
-      <p class="muted">Inizializzazione archivio locale…</p>
+      <p class="item-subtitle">Inizializzazione archivio locale…</p>
     </div>
   </section>
 
@@ -54,8 +54,8 @@
     <div class="auth-card">
       <div class="app-emblem" aria-hidden="true">🔐</div>
       <h1>Crea il tuo PW Vault</h1>
-      <p class="muted">
-        Imposta la tua <strong>Master Password</strong>. Proteggerà l'intero archivio con cifratura locale AES-256.
+      <p class="item-subtitle">
+        Imposta la tua Master Password: proteggerà l'intero archivio con cifratura locale AES-256.
       </p>
 
       <div class="info-box warning">
@@ -64,7 +64,10 @@
 
       <form id="setup-form" class="stack" autocomplete="off">
         <label class="field">
-          <span>Master Password (minimo 8 caratteri)</span>
+          <div class="field-heading">
+            <span class="field-title">Master Password</span>
+            <span class="item-subtitle">Minimo 8 caratteri, robusta e facile da ricordare per te</span>
+          </div>
           <div class="input-row">
             <input
               id="setup-password"
@@ -112,7 +115,7 @@
         Importa da backup (.vault.json)
       </button>
 
-      <p class="version-footnote">PW Vault <span class="app-version">v1.8.0</span> · 100% locale e offline</p>
+      <p class="version-footnote">PW Vault <span class="app-version">v1.8.1</span> · 100% locale e offline</p>
     </div>
   </section>
 
@@ -121,7 +124,7 @@
     <div class="auth-card">
       <div class="app-emblem" aria-hidden="true">🔒</div>
       <h1>PW Vault</h1>
-      <p class="muted">Inserisci la Master Password per sbloccare le tue credenziali.</p>
+      <p class="item-subtitle">Inserisci la Master Password per sbloccare le tue credenziali.</p>
 
       <div id="faceid-unlock-box" class="faceid-unlock-box hidden">
         <button id="btn-unlock-faceid" type="button" class="btn btn-primary btn-full">
@@ -156,7 +159,7 @@
         </button>
       </form>
 
-      <p class="version-footnote">PW Vault <span class="app-version">v1.8.0</span> · Cifratura AES-256-GCM</p>
+      <p class="version-footnote">PW Vault <span class="app-version">v1.8.1</span> · Cifratura AES-256-GCM</p>
     </div>
   </section>
 
@@ -166,7 +169,7 @@
       <div class="header-top">
         <div class="brand-group">
           <h1 class="brand-title">PW Vault</h1>
-          <span class="version-pill app-version">v1.8.0</span>
+          <span class="version-pill app-version">v1.8.1</span>
         </div>
 
         <div class="header-actions">
@@ -227,7 +230,7 @@
 
         <div id="empty-state" class="empty-state hidden">
           <p id="empty-state-title" class="empty-title">Nessuna voce salvata</p>
-          <p id="empty-state-desc" class="muted">Tocca "+ Nuova" in alto per salvare la tua prima password.</p>
+          <p id="empty-state-desc" class="item-subtitle">Tocca "+ Nuova" in alto per salvare la tua prima password.</p>
         </div>
       </div>
     </main>
@@ -331,15 +334,18 @@
             />
           </label>
 
-          <label class="checkbox-row">
+          <label class="checkbox-row toggle-row-clean">
+            <span class="toggle-text">
+              <strong>Preferito</strong>
+              <small class="item-subtitle">Mostra questo servizio nella sezione Preferiti</small>
+            </span>
             <input id="entry-favorite" type="checkbox" />
-            <span>Segna come Preferito (in cima alla lista)</span>
           </label>
 
           <div class="multi-account-toggle-row">
-            <div>
+            <div class="toggle-text">
               <strong>Account multipli</strong>
-              <p id="multi-account-hint" class="muted small-text">Attiva se hai più account su questo servizio</p>
+              <p id="multi-account-hint" class="item-subtitle">Attiva se hai più account su questo servizio</p>
             </div>
             <button id="btn-toggle-multi-account" type="button" class="btn btn-secondary btn-compact">
               Account multipli
@@ -369,7 +375,7 @@
     <header class="sticky-header sub-header">
       <button id="settings-back" type="button" class="btn-text">← Indietro</button>
       <h2 class="sub-title">Impostazioni &amp; Backup</h2>
-      <span class="version-pill app-version">v1.8.0</span>
+      <span class="version-pill app-version">v1.8.1</span>
     </header>
 
     <main class="main-content stack">
@@ -377,10 +383,11 @@
 
       <!-- Backup cifrato -->
       <section class="card stack-sm">
-        <div class="card-header-bar">
-          <h3>💾 Backup cifrato completo (.vault.json)</h3>
+        <div class="card-header-bar card-header-stack">
+          <h3>💾 Backup cifrato completo</h3>
+          <p class="item-subtitle">File .vault.json cifrato con password, categorie, loghi e impostazioni</p>
         </div>
-        <p id="settings-backup-status" class="muted small-text"></p>
+        <p id="settings-backup-status" class="item-subtitle"></p>
         <div id="settings-backup-reminder" class="info-box warning hidden"></div>
         <p id="settings-backup-folder-hint" class="backup-folder-hint hidden"></p>
         <div class="button-grid">
@@ -392,8 +399,8 @@
           </button>
         </div>
         <div class="backup-guide">
-          <strong>Come salvarlo e portarlo su altri dispositivi:</strong>
-          su iPhone tocca <em>Esporta backup cifrato</em> → nel menu scegli <em>Salva su File</em> e seleziona la tua cartella (es. <em>iCloud Drive</em> o <em>Synology Drive</em>). Il file cifrato include <strong>password, campi personalizzati, categorie e tutte le impostazioni</strong> per creare un clone identico su qualsiasi altro telefono o PC.
+          <strong>Come salvarlo e portarlo su altri dispositivi</strong>
+          <span class="item-subtitle">Su iPhone tocca Esporta backup cifrato → Salva su File e scegli la tua cartella (es. iCloud Drive o Synology Drive) per avere un clone completo su qualsiasi telefono o PC.</span>
         </div>
       </section>
 
@@ -401,12 +408,16 @@
 
       <!-- Aspetto, Palette e Animazioni -->
       <section class="card stack-sm" id="settings-appearance-card">
-        <div class="card-header-bar">
+        <div class="card-header-bar card-header-stack">
           <h3>🎨 Aspetto, colori e animazioni</h3>
+          <p class="item-subtitle">Personalizza palette colori, modalità e fluidità dell'interfaccia</p>
         </div>
 
         <div class="field">
-          <span>Palette colori</span>
+          <div class="field-heading">
+            <span class="field-title">Palette colori</span>
+            <span class="item-subtitle">Scegli lo stile cromatico dell'app</span>
+          </div>
           <div id="theme-palette-grid" class="theme-swatch-grid" role="group" aria-label="Palette colori">
             <button type="button" class="theme-swatch-btn" data-palette="monochrome">
               <span class="swatch-dot swatch-monochrome" aria-hidden="true"></span>
@@ -428,7 +439,10 @@
         </div>
 
         <div class="field">
-          <span>Modalità</span>
+          <div class="field-heading">
+            <span class="field-title">Modalità</span>
+            <span class="item-subtitle">Segui il tema di iOS oppure forza Scuro o Chiaro</span>
+          </div>
           <div id="theme-mode-control" class="segmented-control" role="group" aria-label="Modalità chiaro o scuro">
             <button type="button" class="segmented-btn" data-mode="auto">Automatico</button>
             <button type="button" class="segmented-btn" data-mode="dark">Scuro</button>
@@ -440,35 +454,35 @@
           <label class="checkbox-row settings-toggle-row">
             <span class="toggle-text">
               <strong>Effetto vetro satinato (Glass)</strong>
-              <small class="muted">Sfocatura traslucida sulla barra in alto</small>
+              <small class="item-subtitle">Sfocatura traslucida sulla barra in alto</small>
             </span>
             <input id="set-ui-glass" type="checkbox" />
           </label>
           <label class="checkbox-row settings-toggle-row">
             <span class="toggle-text">
               <strong>Animazioni e transizioni</strong>
-              <small class="muted">Passaggi morbidi tra schermate, feedback tasti e toast</small>
+              <small class="item-subtitle">Passaggi morbidi tra schermate, feedback tasti e toast</small>
             </span>
             <input id="set-ui-animations" type="checkbox" />
           </label>
           <label class="checkbox-row settings-toggle-row">
             <span class="toggle-text">
               <strong>Ingresso sfalsato categorie</strong>
-              <small class="muted">Comparsa in rapida sequenza dei 5 quadrati</small>
+              <small class="item-subtitle">Comparsa in rapida sequenza dei 5 quadrati</small>
             </span>
             <input id="set-ui-tile-stagger" type="checkbox" />
           </label>
           <label class="checkbox-row settings-toggle-row">
             <span class="toggle-text">
               <strong>Modali stile iOS Sheet</strong>
-              <small class="muted">Finestre di scelta scorrevoli dal basso su iPhone</small>
+              <small class="item-subtitle">Finestre di scelta scorrevoli dal basso su iPhone</small>
             </span>
             <input id="set-ui-sheet-modals" type="checkbox" />
           </label>
         </div>
 
-        <p class="muted small-text">
-          Le preferenze di stile si applicano subito e vengono incluse nei tuoi backup <code>.vault.json</code>.
+        <p class="item-subtitle">
+          Le preferenze di stile si applicano subito e vengono incluse nei tuoi backup .vault.json.
         </p>
       </section>
 
@@ -476,37 +490,56 @@
 
       <!-- Preferenze auto-lock, tentativi e promemoria -->
       <section class="card stack-sm">
-        <div class="card-header-bar">
+        <div class="card-header-bar card-header-stack">
           <h3>🛡 Sicurezza, blocco automatico e backup</h3>
+          <p class="item-subtitle">Timer di chiusura automatica, protezione dagli errori e promemoria backup</p>
         </div>
         <form id="settings-form" class="stack-sm">
           <label class="field">
-            <span>Blocco dopo uscita dall'app (secondi — 0 = immediato)</span>
+            <div class="field-heading">
+              <span class="field-title">Blocco dopo uscita dall'app</span>
+              <span class="item-subtitle">Secondi di attesa prima del blocco quando esci (0 = immediato)</span>
+            </div>
             <input id="set-bg-lock" type="number" min="0" max="600" required />
           </label>
 
           <label class="field">
-            <span>Blocco per inattività (minuti)</span>
+            <div class="field-heading">
+              <span class="field-title">Blocco per inattività</span>
+              <span class="item-subtitle">Minuti senza interazione prima della chiusura automatica</span>
+            </div>
             <input id="set-inactivity-lock" type="number" min="1" max="60" required />
           </label>
 
           <label class="field">
-            <span>Errori consecutivi prima del ritardo progressivo</span>
+            <div class="field-heading">
+              <span class="field-title">Soglia errori consecutivi</span>
+              <span class="item-subtitle">Tentativi errati prima di attivare il ritardo progressivo</span>
+            </div>
             <input id="set-failed-threshold" type="number" min="1" max="10" required />
           </label>
 
           <label class="field">
-            <span>Ritardo base in secondi (raddoppia a ogni blocco di errori)</span>
+            <div class="field-heading">
+              <span class="field-title">Ritardo base dopo errori</span>
+              <span class="item-subtitle">Secondi di attesa iniziale (raddoppia a ogni blocco di errori)</span>
+            </div>
             <input id="set-base-delay" type="number" min="1" max="120" required />
           </label>
 
           <label class="field">
-            <span>Promemoria backup periodico (ogni quanti giorni)</span>
+            <div class="field-heading">
+              <span class="field-title">Promemoria backup periodico</span>
+              <span class="item-subtitle">Ogni quanti giorni ricordarti di esportare un nuovo backup</span>
+            </div>
             <input id="set-reminder-days" type="number" min="1" max="365" required />
           </label>
 
           <label class="field">
-            <span>Prefisso nome file di backup</span>
+            <div class="field-heading">
+              <span class="field-title">Prefisso nome file di backup</span>
+              <span class="item-subtitle">Parte iniziale del nome del file esportato</span>
+            </div>
             <input
               id="set-backup-prefix"
               type="text"
@@ -519,7 +552,10 @@
           </label>
 
           <label class="field">
-            <span>Promemoria cartella backup (solo nota visiva per te)</span>
+            <div class="field-heading">
+              <span class="field-title">Promemoria cartella backup</span>
+              <span class="item-subtitle">Solo una nota visiva per ricordare dove salvi i file</span>
+            </div>
             <input
               id="set-backup-folder-note"
               type="text"
@@ -529,12 +565,18 @@
           </label>
 
           <div class="custom-fields-section">
-            <label class="checkbox-row">
+            <label class="checkbox-row toggle-row-clean">
+              <span class="toggle-text">
+                <strong>Auto-distruzione locale</strong>
+                <small class="item-subtitle">Elimina il vault su questo dispositivo dopo troppi errori di Master Password (funziona anche offline)</small>
+              </span>
               <input id="set-autowipe-enabled" type="checkbox" />
-              <span>Auto-distruzione locale dopo troppi errori di Master Password (funziona anche offline)</span>
             </label>
             <label class="field">
-              <span>Elimina il vault locale dopo quanti errori consecutivi (min. 5)</span>
+              <div class="field-heading">
+                <span class="field-title">Errori prima dell'eliminazione</span>
+                <span class="item-subtitle">Tentativi errati consecutivi prima di cancellare il vault (minimo 5)</span>
+              </div>
               <input id="set-autowipe-max" type="number" min="5" max="50" required />
             </label>
             <div id="autowipe-backup-warning" class="info-box warning hidden">
@@ -550,8 +592,9 @@
 
       <!-- Gestione Categorie -->
       <section class="card stack-sm">
-        <div class="card-header-bar">
+        <div class="card-header-bar card-header-stack">
           <h3>🏷 Categorie</h3>
+          <p class="item-subtitle">Aggiungi o rimuovi le categorie visualizzate nella dashboard</p>
         </div>
         <div class="input-row">
           <input id="new-category-input" type="text" placeholder="Nuova categoria…" />
@@ -562,12 +605,10 @@
 
       <!-- Gestione Email rapide -->
       <section class="card stack-sm">
-        <div class="card-header-bar">
+        <div class="card-header-bar card-header-stack">
           <h3>✉ Email rapide</h3>
+          <p class="item-subtitle">Compaiono premendo Rapide ▾ nell'editor; cifrate nel vault e incluse nei backup</p>
         </div>
-        <p class="muted small-text">
-          Le email salvate qui compaiono premendo il pulsante <strong>Rapide ▾</strong> accanto al campo Email quando crei una voce. Sono cifrate dentro il vault e incluse nei backup.
-        </p>
         <div class="input-row">
           <input
             id="new-quick-email-input"
@@ -586,8 +627,9 @@
 
       <!-- Cambio Master Password -->
       <section class="card stack-sm">
-        <div class="card-header-bar">
+        <div class="card-header-bar card-header-stack">
           <h3>🔑 Cambia Master Password</h3>
+          <p class="item-subtitle">Ricifra l'intera cassaforte con una nuova password principale</p>
         </div>
         <form id="change-mp-form" class="stack-sm" autocomplete="off">
           <label class="field">
@@ -595,7 +637,10 @@
             <input id="mp-current" type="password" required autocomplete="current-password" />
           </label>
           <label class="field">
-            <span>Nuova Master Password (minimo 8 caratteri)</span>
+            <div class="field-heading">
+              <span class="field-title">Nuova Master Password</span>
+              <span class="item-subtitle">Minimo 8 caratteri</span>
+            </div>
             <input id="mp-new" type="password" required minlength="8" autocomplete="new-password" />
           </label>
           <label class="field">
@@ -609,10 +654,11 @@
 
       <!-- Sblocco con Face ID -->
       <section class="card stack-sm">
-        <div class="card-header-bar">
+        <div class="card-header-bar card-header-stack">
           <h3>🪪 Sblocco rapido con Face ID</h3>
+          <p class="item-subtitle">Passkey locale protetta dal chip del dispositivo (WebAuthn PRF); la Master Password resta sempre attiva</p>
         </div>
-        <p id="faceid-status-text" class="muted small-text"></p>
+        <p id="faceid-status-text" class="item-subtitle"></p>
         <div class="button-grid">
           <button id="btn-enable-faceid" type="button" class="btn btn-primary btn-full hidden">
             Attiva Face ID
@@ -621,20 +667,18 @@
             Disattiva Face ID
           </button>
         </div>
-        <p class="muted small-text">
-          Usa una Passkey locale protetta dal chip del dispositivo (WebAuthn PRF) per sbloccare la cassaforte senza salvare chiavi in chiaro. La <strong>Master Password</strong> resta sempre attiva per emergenze, backup e altri dispositivi.
-        </p>
       </section>
 
       <div class="group-heading">Sistema</div>
 
       <!-- Aggiornamento app -->
       <section class="card stack-sm">
-        <div class="card-header-bar">
+        <div class="card-header-bar card-header-stack">
           <h3>🔄 Aggiornamento applicazione</h3>
+          <p class="item-subtitle">Controlla se è presente una nuova versione su GitHub Pages senza perdere dati locali</p>
         </div>
-        <p class="muted small-text">
-          Versione installata: <strong class="app-version">v1.8.0</strong>. Controlla manualmente se è presente una versione più recente su GitHub Pages (i tuoi dati locali restano intatti).
+        <p class="small-text">
+          Versione installata: <strong class="app-version">v1.8.1</strong>
         </p>
         <button id="btn-check-update" type="button" class="btn btn-secondary btn-full">
           Controlla aggiornamenti
@@ -643,19 +687,17 @@
 
       <!-- Zona pericolosa -->
       <section class="card stack-sm danger-card">
-        <div class="card-header-bar">
+        <div class="card-header-bar card-header-stack">
           <h3>⚠ Zona pericolosa</h3>
+          <p class="item-subtitle">Elimina definitivamente il vault salvato in locale su questo dispositivo (assicurati di avere prima un backup)</p>
         </div>
-        <p class="muted small-text">
-          Elimina definitivamente il vault salvato in locale su questo dispositivo. Assicurati di avere prima un backup esportato.
-        </p>
         <button id="btn-wipe-vault" type="button" class="btn btn-danger btn-full">
           Elimina vault da questo dispositivo
         </button>
       </section>
 
       <p class="version-footnote">
-        PW Vault <span class="app-version">v1.8.0</span> · PBKDF2-SHA256 (600.000) + AES-256-GCM
+        PW Vault <span class="app-version">v1.8.1</span> · PBKDF2-SHA256 (600.000) + AES-256-GCM
       </p>
     </main>
   </section>

@@ -53,7 +53,7 @@ import {
   shouldAutoWipeVault,
 } from './storage.js';
 
-const APP_VERSION = 'v1.8.0';
+const APP_VERSION = 'v1.8.1';
 const PROTECTED_CATEGORY = 'Varie';
 
 const THEME_META_BG = {
@@ -493,7 +493,7 @@ function openEnableFaceIdModal() {
       title: 'Completa attivazione Face ID',
       buildBody: (body) => {
         const p = document.createElement('p');
-        p.className = 'muted small-text';
+        p.className = 'item-subtitle';
         p.textContent =
           'Passkey creata correttamente. Tocca il pulsante qui sotto per un secondo Face ID e collegarla alla tua cassaforte.';
         const errEl = document.createElement('p');
@@ -538,7 +538,7 @@ function openEnableFaceIdModal() {
     title: 'Attiva sblocco con Face ID',
     buildBody: (body) => {
       const p = document.createElement('p');
-      p.className = 'muted small-text';
+      p.className = 'item-subtitle';
       p.textContent =
         'Inserisci la tua Master Password per autorizzare il collegamento della cassaforte a Face ID su questo dispositivo.';
 
@@ -1442,9 +1442,15 @@ function openLogoPickerModal() {
       customPanel.id = 'modal-custom-logo-panel';
       customPanel.className = 'custom-logo-preview-box hidden';
 
-      const customTitle = document.createElement('strong');
-      customTitle.className = 'small-text';
-      customTitle.textContent = 'Anteprima logo caricato (cifrato nel vault e nei backup):';
+      const customHeading = document.createElement('div');
+      customHeading.className = 'field-heading';
+      const customTitle = document.createElement('span');
+      customTitle.className = 'field-title';
+      customTitle.textContent = 'Anteprima logo caricato';
+      const customSub = document.createElement('span');
+      customSub.className = 'item-subtitle';
+      customSub.textContent = 'Salvato cifrato nel vault e incluso nei backup';
+      customHeading.append(customTitle, customSub);
 
       const samplesRow = document.createElement('div');
       samplesRow.className = 'custom-logo-preview-samples';
@@ -1491,7 +1497,7 @@ function openLogoPickerModal() {
       btnCancelCustom.textContent = 'Annulla foto';
       confirmRow.append(btnConfirmCustom, btnCancelCustom);
 
-      customPanel.append(customTitle, samplesRow, fitRow, confirmRow);
+      customPanel.append(customHeading, samplesRow, fitRow, confirmRow);
       body.appendChild(customPanel);
 
       let selectedFile = null;
@@ -1942,7 +1948,7 @@ function renderEditorAccounts(focusTarget = null) {
     cfHeader.append(cfTitle, cfAddBtn);
 
     const cfHelp = document.createElement('p');
-    cfHelp.className = 'muted small-text';
+    cfHelp.className = 'item-subtitle';
     cfHelp.textContent = isMulti
       ? 'I campi aggiunti qui compaiono automaticamente in tutti gli account di questo servizio (ognuno con il proprio valore).'
       : 'Aggiungi tutti i campi extra che vuoi (es. PIN, Codice cliente, Domanda di sicurezza).';
@@ -2021,7 +2027,7 @@ function renderEditorAccounts(focusTarget = null) {
       });
 
       const secretLabel = document.createElement('label');
-      secretLabel.className = 'checkbox-row';
+      secretLabel.className = 'checkbox-row toggle-row-clean';
       const secretCheckbox = document.createElement('input');
       secretCheckbox.type = 'checkbox';
       secretCheckbox.className = 'cf-secret';
@@ -2044,9 +2050,15 @@ function renderEditorAccounts(focusTarget = null) {
           });
       });
 
-      const secretText = document.createElement('span');
-      secretText.textContent = 'Nascondi come campo segreto';
-      secretLabel.append(secretCheckbox, secretText);
+      const secretTextWrap = document.createElement('span');
+      secretTextWrap.className = 'toggle-text';
+      const secretStrong = document.createElement('strong');
+      secretStrong.textContent = 'Campo segreto';
+      const secretSub = document.createElement('small');
+      secretSub.className = 'item-subtitle';
+      secretSub.textContent = 'Oscura il valore con puntini nella scheda dettaglio';
+      secretTextWrap.append(secretStrong, secretSub);
+      secretLabel.append(secretTextWrap, secretCheckbox);
 
       cfCard.append(topRow, cfValueInput, secretLabel);
       cfList.appendChild(cfCard);
@@ -2365,7 +2377,7 @@ function confirmRemoveCategory(categoryName) {
     title: `Rimuovere "${categoryName}"?`,
     buildBody: (body) => {
       const p = document.createElement('p');
-      p.className = 'muted small-text';
+      p.className = 'item-subtitle';
       p.textContent = `Le voci attualmente in "${categoryName}" verranno spostate in "${PROTECTED_CATEGORY}".`;
       body.appendChild(p);
     },
@@ -2468,7 +2480,7 @@ async function handleImportFileSelected(file) {
     title: fromSetup ? 'Ripristina da backup' : 'Importa backup cifrato',
     buildBody: (body) => {
       const desc = document.createElement('p');
-      desc.className = 'muted small-text';
+      desc.className = 'item-subtitle';
       desc.textContent = fromSetup
         ? `Inserisci la Master Password del file "${file.name}" per importare il vault su questo dispositivo.`
         : `Inserisci la Master Password del file "${file.name}" e scegli come importare le voci.`;
@@ -2501,7 +2513,7 @@ async function handleImportFileSelected(file) {
         const bMerge = document.createElement('strong');
         bMerge.textContent = 'Unisci (Merge) — consigliato';
         const sMerge = document.createElement('p');
-        sMerge.className = 'muted small-text';
+        sMerge.className = 'item-subtitle';
         sMerge.textContent = 'Aggiunge le voci mancanti e aggiorna solo quelle modificate più di recente.';
         tMerge.append(bMerge, sMerge);
         optMerge.append(rMerge, tMerge);
@@ -2516,7 +2528,7 @@ async function handleImportFileSelected(file) {
         const bReplace = document.createElement('strong');
         bReplace.textContent = 'Sostituisci tutto';
         const sReplace = document.createElement('p');
-        sReplace.className = 'muted small-text';
+        sReplace.className = 'item-subtitle';
         sReplace.textContent = 'Sovrascrive completamente tutte le voci attualmente presenti su questo dispositivo.';
         tReplace.append(bReplace, sReplace);
         optReplace.append(rReplace, tReplace);
@@ -2525,14 +2537,20 @@ async function handleImportFileSelected(file) {
         body.appendChild(group);
 
         const settingsOpt = document.createElement('label');
-        settingsOpt.className = 'checkbox-row';
+        settingsOpt.className = 'checkbox-row toggle-row-clean';
         const settingsCheck = document.createElement('input');
         settingsCheck.id = 'modal-import-settings';
         settingsCheck.type = 'checkbox';
         settingsCheck.checked = true;
-        const settingsTxt = document.createElement('span');
-        settingsTxt.textContent = 'Applica anche le impostazioni del backup (timer, errori, promemoria)';
-        settingsOpt.append(settingsCheck, settingsTxt);
+        const settingsWrap = document.createElement('span');
+        settingsWrap.className = 'toggle-text';
+        const settingsStrong = document.createElement('strong');
+        settingsStrong.textContent = 'Applica impostazioni del backup';
+        const settingsSub = document.createElement('small');
+        settingsSub.className = 'item-subtitle';
+        settingsSub.textContent = 'Include timer, errori, promemoria e stile visivo';
+        settingsWrap.append(settingsStrong, settingsSub);
+        settingsOpt.append(settingsWrap, settingsCheck);
         body.appendChild(settingsOpt);
       }
 
@@ -2796,7 +2814,7 @@ function bindEvents() {
             title: 'Archivio locale eliminato',
             buildBody: (body) => {
               const p = document.createElement('p');
-              p.className = 'muted small-text';
+              p.className = 'item-subtitle';
               p.textContent = `Sono stati raggiunti ${maxAttempts} errori consecutivi di Master Password. Per sicurezza, il vault locale su questo dispositivo è stato cancellato. Puoi ripristinarlo importando il tuo file di backup .vault.json.`;
               body.appendChild(p);
             },
@@ -2918,7 +2936,7 @@ function bindEvents() {
         title: `Eliminare l'account "${accName}"?`,
         buildBody: (body) => {
           const p = document.createElement('p');
-          p.className = 'muted small-text';
+          p.className = 'item-subtitle';
           p.textContent = `Verrà rimosso solo questo account da "${entry.title}". Gli altri account resteranno intatti.`;
           body.appendChild(p);
         },
@@ -2945,7 +2963,7 @@ function bindEvents() {
       title: `Eliminare "${entry.title}"?`,
       buildBody: (body) => {
         const p = document.createElement('p');
-        p.className = 'muted small-text';
+        p.className = 'item-subtitle';
         p.textContent = 'Questa voce verrà eliminata dal vault locale (se hai un backup precedente resterà comunque lì).';
         body.appendChild(p);
       },
@@ -2974,7 +2992,7 @@ function bindEvents() {
       title: `Eliminare tutto "${entry.title}"?`,
       buildBody: (body) => {
         const p = document.createElement('p');
-        p.className = 'muted small-text';
+        p.className = 'item-subtitle';
         p.textContent = `Verranno eliminati tutti i ${entry.accounts.length} account salvati per questo servizio.`;
         body.appendChild(p);
       },
@@ -3224,7 +3242,7 @@ function bindEvents() {
       title: 'Disattivare Face ID?',
       buildBody: (body) => {
         const p = document.createElement('p');
-        p.className = 'muted small-text';
+        p.className = 'item-subtitle';
         p.textContent =
           'Lo sblocco con Face ID verrà rimosso da questo dispositivo. Potrai comunque accedere sempre con la tua Master Password e riattivarlo quando vuoi.';
         body.appendChild(p);
@@ -3302,7 +3320,7 @@ function bindEvents() {
       title: 'Eliminare il vault locale?',
       buildBody: (body) => {
         const p = document.createElement('p');
-        p.className = 'muted small-text';
+        p.className = 'item-subtitle';
         p.textContent =
           'Tutti i dati salvati su questo dispositivo verranno cancellati definitivamente. Digita ELIMINA per confermare.';
         const input = document.createElement('input');
