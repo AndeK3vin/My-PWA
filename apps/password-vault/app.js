@@ -44,7 +44,7 @@ import {
   shouldAutoWipeVault,
 } from './storage.js';
 
-const APP_VERSION = 'v1.4.0';
+const APP_VERSION = 'v1.5.0';
 const PROTECTED_CATEGORY = 'Altro';
 
 // Stato applicativo (i dati decifrati e la DEK vivono SOLO qui in RAM e vengono azzerati al blocco)
@@ -59,9 +59,9 @@ const state = {
   currentView: 'loading',
   selectedEntryId: null,
   selectedAccountId: null,
-  editorMode: 'new-entry', // 'new-entry' | 'edit-account' | 'add-account'
   editingEntryId: null,
-  editingAccountId: null,
+  editorMultiAccount: false,
+  editorDraftAccounts: [],
   searchQuery: '',
   activeFilter: 'ALL', // 'ALL' | 'FAVORITES' | 'DUPLICATES' | <nome categoria>
 
@@ -166,7 +166,8 @@ function lockVault(reasonMessage = null) {
   state.selectedEntryId = null;
   state.selectedAccountId = null;
   state.editingEntryId = null;
-  state.editingAccountId = null;
+  state.editorMultiAccount = false;
+  state.editorDraftAccounts = [];
   state.hiddenAtMs = null;
 
   clearTimeout(state.inactivityTimerId);
@@ -174,7 +175,7 @@ function lockVault(reasonMessage = null) {
 
   $('entries-list').replaceChildren();
   $('detail-fields').replaceChildren();
-  $('custom-fields-list').replaceChildren();
+  $('editor-accounts-container').replaceChildren();
   $('unlock-password').value = '';
   $('unlock-password').type = 'password';
   $('unlock-error').classList.add('hidden');
@@ -907,7 +908,8 @@ function openDetailView(entryId, preferredAccountId = null) {
       pill.type = 'button';
       pill.className = 'account-pill';
       if (acc.id === account.id) pill.classList.add('active');
-      pill.textContent = getAccountDisplayLabel(acc, idx);
+      const shortName = acc.label || acc.email || acc.username;
+      pill.textContent = shortName ? `#${idx + 1} · ${shortName}` : `Account #${idx + 1}`;
       pill.addEventListener('click', () => openDetailView(entry.id, acc.id));
       accountsBar.appendChild(pill);
     });
@@ -918,7 +920,7 @@ function openDetailView(entryId, preferredAccountId = null) {
   addAccBtn.className = 'account-pill-add';
   addAccBtn.textContent =
     entry.accounts.length > 1 ? '+ Account' : '+ Aggiungi altro account a questo servizio';
-  addAccBtn.addEventListener('click', () => openEditorView('add-account', entry.id));
+  addAccBtn.addEventListener('click', () => openEditorView(entry.id, { appendNewAccount: true }));
   accountsBar.appendChild(addAccBtn);
 
   // Controllo password duplicata sull'account selezionato
@@ -946,7 +948,7 @@ function openDetailView(entryId, preferredAccountId = null) {
 
   if (account.label) {
     fieldsContainer.appendChild(
-      createDetailRow({ label: 'Titolo / Etichetta account', value: account.label })
+      createDetailRow({ label: 'Etichetta account', value: account.label })
     );
   }
 
@@ -1012,45 +1014,28 @@ function openDetailView(entryId, preferredAccountId = null) {
 }
 
 /* =========================================================
- * Editor (Aggiungi / Modifica voce + Multi-account + Email rapide)
+ * Editor (Servizio + Account multipli a riquadri + Picker Email rapide)
  * ========================================================= */
 
-function renderQuickEmailChips() {
-  const bar = $('quick-emails-bar');
-  bar.replaceChildren();
-  const emails = state.vaultData?.quickEmails || [];
-  if (emails.length === 0) {
-    bar.classList.add('hidden');
-    return;
-  }
-
-  const currentLower = $('entry-email').value.trim().toLowerCase();
-  bar.classList.remove('hidden');
-
-  for (const email of emails) {
-    const chip = document.createElement('button');
-    chip.type = 'button';
-    chip.className = 'quick-email-chip';
-    if (currentLower && email.toLowerCase() === currentLower) {
-      chip.classList.add('active');
-    }
-    chip.textContent = email;
-    chip.addEventListener('click', () => {
-      $('entry-email').value = email;
-      renderQuickEmailChips();
-      updateSaveQuickEmailButton();
-    });
-    bar.appendChild(chip);
-  }
-}
-
-function updateSaveQuickEmailButton() {
-  const btn = $('btn-save-quick-email');
-  const val = $('entry-email').value.trim();
-  const emails = state.vaultData?.quickEmails || [];
-  const alreadySaved = emails.some((e) => e.toLowerCase() === val.toLowerCase());
-  const canOffer = val.includes('@') && val.length >= 5 && !alreadySaved;
-  btn.classList.toggle('hidden', !canOffer);
+function createEmptyDraftAccount(templateFields = []) {
+  const now = new Date().toISOString();
+  return {
+    id: generateId(),
+    label: '',
+    email: '',
+    username: '',
+    password: '',
+    notes: '',
+    createdAt: now,
+    updatedAt: now,
+    customFields: templateFields.map((tf) => ({
+      id: generateId(),
+      fieldKey: tf.fieldKey || generateId(),
+      label: tf.label || '',
+      value: '',
+      secret: Boolean(tf.secret),
+    })),
+  };
 }
 
 function populateCategorySelect(selectedCategory) {
@@ -1067,116 +1052,503 @@ function populateCategorySelect(selectedCategory) {
   }
 }
 
-function addCustomFieldRow(field = { id: generateId(), label: '', value: '', secret: false }) {
-  const container = $('custom-fields-list');
-  const card = document.createElement('div');
-  card.className = 'custom-field-card';
-  card.dataset.fieldId = field.id || generateId();
+function openQuickEmailPickerModal(accountDraft, onSelected) {
+  openModal({
+    title: 'Scegli email rapida',
+    buildBody: (body) => {
+      const emails = state.vaultData?.quickEmails || [];
+      if (emails.length > 0) {
+        const list = document.createElement('div');
+        list.className = 'quick-email-picker-list';
+        const curLower = (accountDraft.email || '').trim().toLowerCase();
 
-  const topRow = document.createElement('div');
-  topRow.className = 'custom-field-top';
+        for (const email of emails) {
+          const optBtn = document.createElement('button');
+          optBtn.type = 'button';
+          optBtn.className = 'quick-email-option';
+          if (curLower && email.toLowerCase() === curLower) {
+            optBtn.classList.add('active');
+          }
+          optBtn.textContent = email;
+          optBtn.addEventListener('click', () => {
+            accountDraft.email = email;
+            onSelected(email);
+            closeModal();
+          });
+          list.appendChild(optBtn);
+        }
+        body.appendChild(list);
+      } else {
+        const emptyMsg = document.createElement('p');
+        emptyMsg.className = 'muted small-text';
+        emptyMsg.textContent = 'Non hai ancora salvato email rapide.';
+        body.appendChild(emptyMsg);
+      }
 
-  const labelInput = document.createElement('input');
-  labelInput.type = 'text';
-  labelInput.className = 'cf-label';
-  labelInput.placeholder = 'Nome campo (es. PIN, Codice cliente)';
-  labelInput.value = field.label || '';
+      const addSection = document.createElement('div');
+      addSection.className = 'custom-fields-section';
+      const addLabel = document.createElement('span');
+      addLabel.className = 'small-text';
+      addLabel.textContent = 'Aggiungi al volo e usa subito:';
 
-  const removeBtn = document.createElement('button');
-  removeBtn.type = 'button';
-  removeBtn.className = 'btn-icon';
-  removeBtn.textContent = '✕';
-  removeBtn.setAttribute('aria-label', 'Rimuovi campo');
-  removeBtn.addEventListener('click', () => card.remove());
+      const row = document.createElement('div');
+      row.className = 'input-row';
+      const newInput = document.createElement('input');
+      newInput.type = 'email';
+      newInput.autocorrect = 'off';
+      newInput.autocapitalize = 'off';
+      newInput.spellcheck = false;
+      newInput.placeholder = 'es. nuova@gmail.com';
 
-  topRow.append(labelInput, removeBtn);
+      const useBtn = document.createElement('button');
+      useBtn.type = 'button';
+      useBtn.className = 'btn btn-primary btn-compact';
+      useBtn.textContent = 'Aggiungi e usa';
+      useBtn.addEventListener('click', async () => {
+        const clean = newInput.value.trim();
+        if (!clean || !clean.includes('@')) {
+          showToast('Inserisci un indirizzo email valido');
+          return;
+        }
+        if (!state.vaultData.quickEmails.some((e) => e.toLowerCase() === clean.toLowerCase())) {
+          state.vaultData.quickEmails.push(clean);
+          await persistVaultChanges(true);
+        }
+        accountDraft.email = clean;
+        onSelected(clean);
+        closeModal();
+        showToast('Email salvata tra le rapide');
+      });
 
-  const valueInput = document.createElement('input');
-  valueInput.type = 'text';
-  valueInput.className = 'cf-value';
-  valueInput.placeholder = 'Valore';
-  valueInput.autocorrect = 'off';
-  valueInput.autocapitalize = 'off';
-  valueInput.spellcheck = false;
-  valueInput.value = field.value || '';
+      newInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          useBtn.click();
+        }
+      });
 
-  const secretLabel = document.createElement('label');
-  secretLabel.className = 'checkbox-row';
-  const secretCheckbox = document.createElement('input');
-  secretCheckbox.type = 'checkbox';
-  secretCheckbox.className = 'cf-secret';
-  secretCheckbox.checked = Boolean(field.secret);
-  const secretText = document.createElement('span');
-  secretText.textContent = 'Nascondi come campo segreto';
-  secretLabel.append(secretCheckbox, secretText);
-
-  card.append(topRow, valueInput, secretLabel);
-  container.appendChild(card);
+      row.append(newInput, useBtn);
+      addSection.append(addLabel, row);
+      body.appendChild(addSection);
+    },
+    actions: [{ label: 'Chiudi', className: 'btn btn-secondary', onClick: closeModal }],
+  });
 }
 
-function openEditorView(mode = 'new-entry', entryId = null, accountId = null) {
-  state.editorMode = mode;
-  state.editingEntryId = entryId;
-  state.editingAccountId = accountId;
+function renderEditorAccounts(focusTarget = null) {
+  const container = $('editor-accounts-container');
+  container.replaceChildren();
 
+  const isMulti = state.editorMultiAccount;
+  const dividerSpan = $('editor-accounts-divider').querySelector('span');
+  if (dividerSpan) {
+    dividerSpan.textContent = isMulti ? 'Account del servizio' : 'Credenziali';
+  }
+
+  const toggleBtn = $('btn-toggle-multi-account');
+  const toggleHint = $('multi-account-hint');
+  if (isMulti) {
+    toggleBtn.textContent = `Attivo (${state.editorDraftAccounts.length})`;
+    toggleBtn.disabled = true;
+    toggleHint.textContent = 'Ogni account è separato qui sotto nel proprio riquadro';
+  } else {
+    toggleBtn.textContent = 'Account multipli';
+    toggleBtn.disabled = false;
+    toggleHint.textContent = 'Attiva se hai più account su questo servizio';
+  }
+
+  const addAnotherBtn = $('btn-add-another-account');
+  addAnotherBtn.classList.toggle('hidden', !isMulti);
+  if (isMulti) {
+    addAnotherBtn.textContent = `+ Aggiungi account (Account #${state.editorDraftAccounts.length + 1})`;
+  }
+
+  let focusElement = null;
+
+  state.editorDraftAccounts.forEach((acc, idx) => {
+    const card = document.createElement('section');
+    card.className = 'account-editor-card';
+    if (isMulti) card.classList.add('is-multi');
+
+    if (isMulti) {
+      const header = document.createElement('div');
+      header.className = 'account-card-header';
+
+      const badge = document.createElement('span');
+      badge.className = 'account-badge';
+      badge.textContent = `Account #${idx + 1}`;
+      header.appendChild(badge);
+
+      if (state.editorDraftAccounts.length > 1) {
+        const removeAccBtn = document.createElement('button');
+        removeAccBtn.type = 'button';
+        removeAccBtn.className = 'btn-text';
+        removeAccBtn.style.color = 'var(--danger)';
+        removeAccBtn.textContent = 'Rimuovi';
+        removeAccBtn.addEventListener('click', () => {
+          state.editorDraftAccounts.splice(idx, 1);
+          if (state.editorDraftAccounts.length === 1 && !state.editorDraftAccounts[0].label) {
+            state.editorMultiAccount = false;
+          }
+          renderEditorAccounts();
+        });
+        header.appendChild(removeAccBtn);
+      }
+
+      card.appendChild(header);
+
+      // 1° campo dell'account: Etichetta account
+      const labelField = document.createElement('label');
+      labelField.className = 'field';
+      const labelSpan = document.createElement('span');
+      labelSpan.textContent = 'Etichetta account';
+      const labelInput = document.createElement('input');
+      labelInput.type = 'text';
+      labelInput.placeholder = `es. Personale, Lavoro, Account ${idx + 1}`;
+      labelInput.value = acc.label;
+      labelInput.addEventListener('input', () => {
+        acc.label = labelInput.value;
+      });
+      labelField.append(labelSpan, labelInput);
+      card.appendChild(labelField);
+    }
+
+    // Campo Email + pulsante Rapide ▾ + salvataggio veloce
+    const emailField = document.createElement('div');
+    emailField.className = 'field';
+    const emailSpan = document.createElement('span');
+    emailSpan.textContent = 'Email';
+
+    const emailRow = document.createElement('div');
+    emailRow.className = 'input-row';
+    const emailInput = document.createElement('input');
+    emailInput.type = 'email';
+    emailInput.autocorrect = 'off';
+    emailInput.autocapitalize = 'off';
+    emailInput.spellcheck = false;
+    emailInput.placeholder = 'nome@esempio.it';
+    emailInput.value = acc.email;
+
+    const saveQuickBtn = document.createElement('button');
+    saveQuickBtn.type = 'button';
+    saveQuickBtn.className = 'btn-inline-link hidden';
+    saveQuickBtn.textContent = '+ Salva questa email tra le rapide';
+
+    const updateSaveQuickBtn = () => {
+      const val = emailInput.value.trim();
+      const emails = state.vaultData?.quickEmails || [];
+      const already = emails.some((e) => e.toLowerCase() === val.toLowerCase());
+      saveQuickBtn.classList.toggle('hidden', !(val.includes('@') && val.length >= 5 && !already));
+    };
+
+    emailInput.addEventListener('input', () => {
+      acc.email = emailInput.value;
+      updateSaveQuickBtn();
+    });
+
+    saveQuickBtn.addEventListener('click', async () => {
+      const clean = emailInput.value.trim();
+      if (!clean || !clean.includes('@')) return;
+      if (!state.vaultData.quickEmails.some((e) => e.toLowerCase() === clean.toLowerCase())) {
+        state.vaultData.quickEmails.push(clean);
+        await persistVaultChanges(true);
+        updateSaveQuickBtn();
+        showToast('Email salvata tra le rapide');
+      }
+    });
+
+    const quickPickerBtn = document.createElement('button');
+    quickPickerBtn.type = 'button';
+    quickPickerBtn.className = 'btn btn-secondary btn-compact';
+    quickPickerBtn.textContent = 'Rapide ▾';
+    quickPickerBtn.addEventListener('click', () => {
+      openQuickEmailPickerModal(acc, (chosen) => {
+        emailInput.value = chosen;
+        updateSaveQuickBtn();
+      });
+    });
+
+    emailRow.append(emailInput, quickPickerBtn);
+    emailField.append(emailSpan, emailRow, saveQuickBtn);
+    updateSaveQuickBtn();
+    card.appendChild(emailField);
+
+    // Campo Username
+    const userField = document.createElement('label');
+    userField.className = 'field';
+    const userSpan = document.createElement('span');
+    userSpan.textContent = 'Username';
+    const userInput = document.createElement('input');
+    userInput.type = 'text';
+    userInput.autocorrect = 'off';
+    userInput.autocapitalize = 'off';
+    userInput.spellcheck = false;
+    userInput.placeholder = 'es. nomeutente o codice cliente';
+    userInput.value = acc.username;
+    userInput.addEventListener('input', () => {
+      acc.username = userInput.value;
+    });
+    userField.append(userSpan, userInput);
+    card.appendChild(userField);
+
+    // Campo Password
+    const pwdField = document.createElement('label');
+    pwdField.className = 'field';
+    const pwdSpan = document.createElement('span');
+    pwdSpan.textContent = 'Password';
+    const pwdRow = document.createElement('div');
+    pwdRow.className = 'input-row';
+    const pwdInput = document.createElement('input');
+    pwdInput.type = 'password';
+    pwdInput.autocomplete = 'new-password';
+    pwdInput.autocorrect = 'off';
+    pwdInput.autocapitalize = 'off';
+    pwdInput.spellcheck = false;
+    pwdInput.placeholder = 'Inserisci la password';
+    pwdInput.value = acc.password;
+    pwdInput.addEventListener('input', () => {
+      acc.password = pwdInput.value;
+    });
+
+    const pwdVisBtn = document.createElement('button');
+    pwdVisBtn.type = 'button';
+    pwdVisBtn.className = 'btn-icon';
+    pwdVisBtn.textContent = '👁';
+    pwdVisBtn.setAttribute('aria-label', 'Mostra o nascondi password');
+    pwdVisBtn.addEventListener('click', () => {
+      const showing = pwdInput.type === 'text';
+      pwdInput.type = showing ? 'password' : 'text';
+      pwdVisBtn.textContent = showing ? '👁' : '🙈';
+    });
+
+    pwdRow.append(pwdInput, pwdVisBtn);
+    pwdField.append(pwdSpan, pwdRow);
+    card.appendChild(pwdField);
+
+    // Campo Note
+    const notesField = document.createElement('label');
+    notesField.className = 'field';
+    const notesSpan = document.createElement('span');
+    notesSpan.textContent = 'Note';
+    const notesInput = document.createElement('textarea');
+    notesInput.rows = 3;
+    notesInput.placeholder = 'Annotazioni libere, dettagli account…';
+    notesInput.value = acc.notes;
+    notesInput.addEventListener('input', () => {
+      acc.notes = notesInput.value;
+    });
+    notesField.append(notesSpan, notesInput);
+    card.appendChild(notesField);
+
+    // Sezione Campi personalizzati (sincronizzati tra tutti gli account!)
+    const cfSection = document.createElement('div');
+    cfSection.className = 'custom-fields-section';
+
+    const cfHeader = document.createElement('div');
+    cfHeader.className = 'section-row';
+    const cfTitle = document.createElement('strong');
+    cfTitle.textContent = 'Campi personalizzati';
+    const cfAddBtn = document.createElement('button');
+    cfAddBtn.type = 'button';
+    cfAddBtn.className = 'btn btn-secondary btn-compact';
+    cfAddBtn.textContent = '+ Aggiungi campo';
+    cfAddBtn.addEventListener('click', () => {
+      const fieldKey = generateId();
+      for (const draft of state.editorDraftAccounts) {
+        draft.customFields.push({
+          id: generateId(),
+          fieldKey,
+          label: '',
+          value: '',
+          secret: false,
+        });
+      }
+      renderEditorAccounts({ accountIndex: idx, fieldKey });
+    });
+    cfHeader.append(cfTitle, cfAddBtn);
+
+    const cfHelp = document.createElement('p');
+    cfHelp.className = 'muted small-text';
+    cfHelp.textContent = isMulti
+      ? 'I campi aggiunti qui compaiono automaticamente in tutti gli account di questo servizio (ognuno con il proprio valore).'
+      : 'Aggiungi tutti i campi extra che vuoi (es. PIN, Codice cliente, Domanda di sicurezza).';
+
+    const cfList = document.createElement('div');
+    cfList.className = 'stack-sm';
+
+    acc.customFields.forEach((cf, cfIdx) => {
+      const cfCard = document.createElement('div');
+      cfCard.className = 'custom-field-card';
+
+      const topRow = document.createElement('div');
+      topRow.className = 'custom-field-top';
+
+      const cfLabelInput = document.createElement('input');
+      cfLabelInput.type = 'text';
+      cfLabelInput.className = 'cf-label';
+      cfLabelInput.dataset.fieldKey = cf.fieldKey;
+      cfLabelInput.placeholder = 'Nome campo (es. PIN, Codice cliente)';
+      cfLabelInput.value = cf.label || '';
+      cfLabelInput.addEventListener('input', () => {
+        cf.label = cfLabelInput.value;
+        // Sincronizza il nome del campo sugli altri account senza ricostruire il DOM
+        for (const other of state.editorDraftAccounts) {
+          if (other === acc) continue;
+          for (const otherCf of other.customFields) {
+            if (otherCf.fieldKey === cf.fieldKey) {
+              otherCf.label = cf.label;
+            }
+          }
+        }
+        container
+          .querySelectorAll(`input.cf-label[data-field-key="${cf.fieldKey}"]`)
+          .forEach((el) => {
+            if (el !== cfLabelInput) el.value = cf.label;
+          });
+      });
+
+      if (
+        focusTarget &&
+        focusTarget.accountIndex === idx &&
+        focusTarget.fieldKey === cf.fieldKey
+      ) {
+        focusElement = cfLabelInput;
+      }
+
+      const cfRemoveBtn = document.createElement('button');
+      cfRemoveBtn.type = 'button';
+      cfRemoveBtn.className = 'btn-icon';
+      cfRemoveBtn.textContent = '✕';
+      cfRemoveBtn.setAttribute('aria-label', 'Rimuovi campo');
+      cfRemoveBtn.addEventListener('click', () => {
+        acc.customFields.splice(cfIdx, 1);
+        // Rimuove lo stesso campo dagli altri account solo se lì il valore è ancora vuoto
+        for (const other of state.editorDraftAccounts) {
+          if (other === acc) continue;
+          other.customFields = other.customFields.filter(
+            (otherCf) => !(otherCf.fieldKey === cf.fieldKey && !String(otherCf.value || '').trim())
+          );
+        }
+        renderEditorAccounts();
+      });
+
+      topRow.append(cfLabelInput, cfRemoveBtn);
+
+      const cfValueInput = document.createElement('input');
+      cfValueInput.type = 'text';
+      cfValueInput.className = 'cf-value';
+      cfValueInput.placeholder = 'Valore';
+      cfValueInput.autocorrect = 'off';
+      cfValueInput.autocapitalize = 'off';
+      cfValueInput.spellcheck = false;
+      cfValueInput.value = cf.value || '';
+      cfValueInput.addEventListener('input', () => {
+        cf.value = cfValueInput.value;
+      });
+
+      const secretLabel = document.createElement('label');
+      secretLabel.className = 'checkbox-row';
+      const secretCheckbox = document.createElement('input');
+      secretCheckbox.type = 'checkbox';
+      secretCheckbox.className = 'cf-secret';
+      secretCheckbox.dataset.fieldKey = cf.fieldKey;
+      secretCheckbox.checked = Boolean(cf.secret);
+      secretCheckbox.addEventListener('change', () => {
+        cf.secret = secretCheckbox.checked;
+        for (const other of state.editorDraftAccounts) {
+          if (other === acc) continue;
+          for (const otherCf of other.customFields) {
+            if (otherCf.fieldKey === cf.fieldKey) {
+              otherCf.secret = cf.secret;
+            }
+          }
+        }
+        container
+          .querySelectorAll(`input.cf-secret[data-field-key="${cf.fieldKey}"]`)
+          .forEach((el) => {
+            if (el !== secretCheckbox) el.checked = cf.secret;
+          });
+      });
+
+      const secretText = document.createElement('span');
+      secretText.textContent = 'Nascondi come campo segreto';
+      secretLabel.append(secretCheckbox, secretText);
+
+      cfCard.append(topRow, cfValueInput, secretLabel);
+      cfList.appendChild(cfCard);
+    });
+
+    cfSection.append(cfHeader, cfHelp, cfList);
+    card.appendChild(cfSection);
+    container.appendChild(card);
+  });
+
+  if (focusElement) {
+    focusElement.focus();
+  }
+}
+
+function buildDraftAccountsFromEntry(entry) {
+  const keyByLabel = new Map();
+  return entry.accounts.map((acc) => ({
+    id: acc.id,
+    label: acc.label || '',
+    email: acc.email || '',
+    username: acc.username || '',
+    password: acc.password || '',
+    notes: acc.notes || '',
+    createdAt: acc.createdAt,
+    updatedAt: acc.updatedAt,
+    customFields: (acc.customFields || []).map((cf) => {
+      const labelKey = (cf.label || '').trim().toLowerCase();
+      let fieldKey;
+      if (labelKey) {
+        if (!keyByLabel.has(labelKey)) keyByLabel.set(labelKey, generateId());
+        fieldKey = keyByLabel.get(labelKey);
+      } else {
+        fieldKey = generateId();
+      }
+      return {
+        id: cf.id || generateId(),
+        fieldKey,
+        label: cf.label || '',
+        value: cf.value || '',
+        secret: Boolean(cf.secret),
+      };
+    }),
+  }));
+}
+
+function openEditorView(entryId = null, options = {}) {
+  state.editingEntryId = entryId;
   $('editor-error').classList.add('hidden');
   $('quick-cat-row').classList.add('hidden');
   $('quick-cat-input').value = '';
-  $('custom-fields-list').replaceChildren();
-  $('entry-password').type = 'password';
+  $('entry-title').required = true;
 
-  const serviceFields = $('editor-service-fields');
-  const serviceBanner = $('editor-service-banner');
-  const titleInput = $('entry-title');
-
-  if (mode === 'add-account') {
+  if (entryId) {
     const entry = state.vaultData.entries.find((e) => e.id === entryId);
     if (!entry) return;
-    $('editor-heading').textContent = 'Nuovo account';
-    serviceFields.classList.add('hidden');
-    titleInput.required = false;
-    serviceBanner.textContent = `Aggiungi un altro account a "${entry.title}" (${entry.category})`;
-    serviceBanner.classList.remove('hidden');
 
-    $('entry-account-label').value = '';
-    $('entry-email').value = '';
-    $('entry-username').value = '';
-    $('entry-password').value = '';
-    $('entry-notes').value = '';
-  } else if (mode === 'edit-account') {
-    const entry = state.vaultData.entries.find((e) => e.id === entryId);
-    if (!entry) return;
-    const account =
-      entry.accounts.find((a) => a.id === accountId) || entry.accounts[0];
-    if (!account) return;
-    state.editingAccountId = account.id;
-
-    $('editor-heading').textContent =
-      entry.accounts.length > 1 ? 'Modifica account' : 'Modifica voce';
-    serviceFields.classList.remove('hidden');
-    serviceBanner.classList.add('hidden');
-    titleInput.required = true;
-
-    titleInput.value = entry.title;
+    $('editor-heading').textContent = 'Modifica voce';
+    $('entry-title').value = entry.title;
     populateCategorySelect(entry.category);
     $('entry-favorite').checked = entry.favorite;
     $('entry-url').value = entry.url;
 
-    $('entry-account-label').value = account.label;
-    $('entry-email').value = account.email;
-    $('entry-username').value = account.username;
-    $('entry-password').value = account.password;
-    $('entry-notes').value = account.notes;
-    for (const cf of account.customFields) {
-      addCustomFieldRow(cf);
+    state.editorDraftAccounts = buildDraftAccountsFromEntry(entry);
+    if (options.appendNewAccount) {
+      state.editorMultiAccount = true;
+      state.editorDraftAccounts.push(
+        createEmptyDraftAccount(state.editorDraftAccounts[0]?.customFields || [])
+      );
+    } else {
+      state.editorMultiAccount =
+        entry.accounts.length > 1 || Boolean(entry.accounts[0]?.label);
     }
   } else {
     $('editor-heading').textContent = 'Nuova voce';
-    serviceFields.classList.remove('hidden');
-    serviceBanner.classList.add('hidden');
-    titleInput.required = true;
-
-    titleInput.value = '';
+    $('entry-title').value = '';
     const defaultCat =
       state.activeFilter !== 'ALL' &&
       state.activeFilter !== 'FAVORITES' &&
@@ -1188,161 +1560,114 @@ function openEditorView(mode = 'new-entry', entryId = null, accountId = null) {
     $('entry-favorite').checked = false;
     $('entry-url').value = '';
 
-    $('entry-account-label').value = '';
-    $('entry-email').value = '';
-    $('entry-username').value = '';
-    $('entry-password').value = '';
-    $('entry-notes').value = '';
+    state.editorMultiAccount = false;
+    state.editorDraftAccounts = [createEmptyDraftAccount([])];
   }
 
-  renderQuickEmailChips();
-  updateSaveQuickEmailButton();
+  renderEditorAccounts();
   showView('editor');
+
+  if (options.appendNewAccount) {
+    const cards = $('editor-accounts-container').querySelectorAll('.account-editor-card');
+    const lastCard = cards[cards.length - 1];
+    if (lastCard) {
+      lastCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }
 }
 
 async function saveEditorEntry() {
-  const mode = state.editorMode;
   const title = $('entry-title').value.trim();
-  const accountLabel = $('entry-account-label').value.trim();
-  const email = $('entry-email').value.trim();
-  const username = $('entry-username').value.trim();
-  const password = $('entry-password').value;
-  const notes = $('entry-notes').value;
-
   const errorEl = $('editor-error');
   errorEl.classList.add('hidden');
 
-  if (mode !== 'add-account' && !title) {
+  if (!title) {
     errorEl.textContent = 'Il campo Titolo / Servizio è obbligatorio.';
     errorEl.classList.remove('hidden');
     return;
   }
 
-  const customFields = [];
-  for (const card of $('custom-fields-list').querySelectorAll('.custom-field-card')) {
-    const label = card.querySelector('.cf-label').value.trim();
-    const value = card.querySelector('.cf-value').value;
-    const secret = card.querySelector('.cf-secret').checked;
-    if (label || value) {
-      customFields.push({
-        id: card.dataset.fieldId || generateId(),
-        label: label || 'Campo extra',
-        value,
-        secret,
-      });
-    }
-  }
-
-  if (
-    mode === 'add-account' &&
-    !accountLabel &&
-    !email &&
-    !username &&
-    !password &&
-    !notes.trim() &&
-    customFields.length === 0
-  ) {
-    errorEl.textContent = 'Compila almeno un campo per aggiungere il nuovo account.';
-    errorEl.classList.remove('hidden');
-    return;
-  }
-
   const now = new Date().toISOString();
-  let targetEntryId = state.editingEntryId;
-  let targetAccountId = state.editingAccountId;
+  const isEditing = Boolean(state.editingEntryId);
 
-  if (mode === 'add-account') {
-    const entry = state.vaultData.entries.find((e) => e.id === state.editingEntryId);
-    if (!entry) return;
-    const newAcc = normalizeAccount({
-      id: generateId(),
-      label: accountLabel,
-      email,
-      username,
-      password,
-      notes,
-      customFields,
-      createdAt: now,
+  const normalizedDrafts = state.editorDraftAccounts.map((draft) => {
+    const cleanCustomFields = (draft.customFields || [])
+      .filter((f) => String(f.label || '').trim() || String(f.value || ''))
+      .map((f) => ({
+        id: f.id || generateId(),
+        label: String(f.label || '').trim() || 'Campo extra',
+        value: String(f.value || ''),
+        secret: Boolean(f.secret),
+      }));
+
+    return normalizeAccount({
+      id: draft.id || generateId(),
+      label: state.editorMultiAccount ? String(draft.label || '').trim() : '',
+      email: String(draft.email || '').trim(),
+      username: String(draft.username || '').trim(),
+      password: String(draft.password || ''),
+      notes: String(draft.notes || ''),
+      customFields: cleanCustomFields,
+      createdAt: draft.createdAt || now,
       updatedAt: now,
     });
-    entry.accounts.push(newAcc);
-    entry.updatedAt = now;
-    targetEntryId = entry.id;
-    targetAccountId = newAcc.id;
-  } else if (mode === 'edit-account') {
+  });
+
+  // Se in multi-account ci sono riquadri lasciati completamente vuoti accanto ad altri compilati, li escludiamo
+  const nonEmpty = normalizedDrafts.filter(
+    (a) =>
+      a.label ||
+      a.email ||
+      a.username ||
+      a.password ||
+      a.notes.trim() ||
+      a.customFields.length > 0
+  );
+  const finalAccounts = nonEmpty.length > 0 ? nonEmpty : [normalizedDrafts[0]];
+
+  let targetEntryId;
+  if (isEditing) {
     const idx = state.vaultData.entries.findIndex((e) => e.id === state.editingEntryId);
     if (idx === -1) return;
     const existing = state.vaultData.entries[idx];
-    const accIdx = existing.accounts.findIndex((a) => a.id === state.editingAccountId);
-    const oldAcc = accIdx !== -1 ? existing.accounts[accIdx] : existing.accounts[0];
-    const updatedAcc = normalizeAccount({
-      ...oldAcc,
-      label: accountLabel,
-      email,
-      username,
-      password,
-      notes,
-      customFields,
-      updatedAt: now,
-    });
-    const nextAccounts = [...existing.accounts];
-    if (accIdx !== -1) {
-      nextAccounts[accIdx] = updatedAcc;
-    } else {
-      nextAccounts.push(updatedAcc);
-    }
-
     state.vaultData.entries[idx] = normalizeEntry({
       ...existing,
       title,
       category: $('entry-category').value,
       favorite: $('entry-favorite').checked,
       url: $('entry-url').value.trim(),
-      accounts: nextAccounts,
+      accounts: finalAccounts,
       updatedAt: now,
     });
     targetEntryId = existing.id;
-    targetAccountId = updatedAcc.id;
   } else {
-    const newAcc = normalizeAccount({
-      id: generateId(),
-      label: accountLabel,
-      email,
-      username,
-      password,
-      notes,
-      customFields,
-      createdAt: now,
-      updatedAt: now,
-    });
     const newEntry = normalizeEntry({
       id: generateId(),
       title,
       category: $('entry-category').value,
       favorite: $('entry-favorite').checked,
       url: $('entry-url').value.trim(),
-      accounts: [newAcc],
+      accounts: finalAccounts,
       createdAt: now,
       updatedAt: now,
     });
     state.vaultData.entries.push(newEntry);
     targetEntryId = newEntry.id;
-    targetAccountId = newAcc.id;
   }
 
+  const keepAccount =
+    state.selectedEntryId === targetEntryId &&
+    finalAccounts.some((a) => a.id === state.selectedAccountId)
+      ? state.selectedAccountId
+      : finalAccounts[0].id;
+
   state.selectedEntryId = targetEntryId;
-  state.selectedAccountId = targetAccountId;
+  state.selectedAccountId = keepAccount;
 
   await persistVaultChanges(true);
-  showToast(
-    mode === 'edit-account'
-      ? 'Modifiche salvate'
-      : mode === 'add-account'
-        ? 'Nuovo account aggiunto'
-        : 'Nuova voce salvata'
-  );
+  showToast(isEditing ? 'Voce aggiornata' : 'Nuova voce salvata');
   renderMainView();
-  openDetailView(targetEntryId, targetAccountId);
+  openDetailView(targetEntryId, keepAccount);
 }
 
 /* =========================================================
@@ -1921,7 +2246,7 @@ function bindEvents() {
   });
 
   // Header principale
-  $('btn-add-entry').addEventListener('click', () => openEditorView('new-entry'));
+  $('btn-add-entry').addEventListener('click', () => openEditorView(null));
   $('btn-open-settings').addEventListener('click', openSettingsView);
   $('btn-lock-now').addEventListener('click', () => lockVault('Vault bloccato'));
   $('banner-export-btn').addEventListener('click', exportBackupFile);
@@ -1950,7 +2275,7 @@ function bindEvents() {
 
   $('detail-edit-btn').addEventListener('click', () => {
     if (state.selectedEntryId) {
-      openEditorView('edit-account', state.selectedEntryId, state.selectedAccountId);
+      openEditorView(state.selectedEntryId);
     }
   });
 
@@ -2057,27 +2382,37 @@ function bindEvents() {
   // Vista Editor
   $('editor-cancel').addEventListener('click', () => {
     if (state.editingEntryId) {
-      openDetailView(state.editingEntryId, state.editingAccountId || state.selectedAccountId);
+      openDetailView(state.editingEntryId, state.selectedAccountId);
     } else {
       renderMainView();
       showView('main');
     }
   });
 
-  $('entry-email').addEventListener('input', () => {
-    renderQuickEmailChips();
-    updateSaveQuickEmailButton();
+  $('btn-toggle-multi-account').addEventListener('click', () => {
+    if (state.editorMultiAccount) return;
+    state.editorMultiAccount = true;
+    if (state.editorDraftAccounts.length < 2) {
+      state.editorDraftAccounts.push(
+        createEmptyDraftAccount(state.editorDraftAccounts[0]?.customFields || [])
+      );
+    }
+    renderEditorAccounts();
+    const cards = $('editor-accounts-container').querySelectorAll('.account-editor-card');
+    if (cards[1]) {
+      cards[1].scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
   });
 
-  $('btn-save-quick-email').addEventListener('click', async () => {
-    const email = $('entry-email').value.trim();
-    if (!email || !email.includes('@')) return;
-    if (!state.vaultData.quickEmails.some((e) => e.toLowerCase() === email.toLowerCase())) {
-      state.vaultData.quickEmails.push(email);
-      await persistVaultChanges(true);
-      renderQuickEmailChips();
-      updateSaveQuickEmailButton();
-      showToast('Email salvata tra le rapide');
+  $('btn-add-another-account').addEventListener('click', () => {
+    state.editorDraftAccounts.push(
+      createEmptyDraftAccount(state.editorDraftAccounts[0]?.customFields || [])
+    );
+    renderEditorAccounts();
+    const cards = $('editor-accounts-container').querySelectorAll('.account-editor-card');
+    const lastCard = cards[cards.length - 1];
+    if (lastCard) {
+      lastCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
   });
 
@@ -2089,8 +2424,6 @@ function bindEvents() {
     e.preventDefault();
     await saveEditorEntry();
   });
-
-  $('btn-add-custom-field').addEventListener('click', () => addCustomFieldRow());
 
   $('btn-quick-add-cat').addEventListener('click', () => {
     const row = $('quick-cat-row');

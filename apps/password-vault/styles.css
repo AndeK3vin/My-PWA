@@ -5,10 +5,13 @@
   --surface-elevated: rgba(255, 255, 255, 0.9);
   --surface-subtle: #f5f5f9;
   --text: #1c1c1e;
+  --label-text: #3a3a3c;
   --muted: #636366;
   --accent: #007aff;
+  --accent-soft: rgba(0, 122, 255, 0.11);
   --accent-pressed: #0062cc;
   --border: rgba(60, 60, 67, 0.14);
+  --divider-strong: rgba(60, 60, 67, 0.18);
   --warning-bg: rgba(255, 149, 0, 0.14);
   --warning-text: #9a5700;
   --danger: #ff3b30;
@@ -26,10 +29,13 @@
     --surface-elevated: rgba(28, 28, 30, 0.92);
     --surface-subtle: #2c2c2e;
     --text: #f2f2f7;
+    --label-text: #d1d1d6;
     --muted: #98989f;
     --accent: #0a84ff;
+    --accent-soft: rgba(10, 132, 255, 0.18);
     --accent-pressed: #409cff;
     --border: rgba(255, 255, 255, 0.14);
+    --divider-strong: rgba(255, 255, 255, 0.16);
     --warning-bg: rgba(255, 159, 10, 0.18);
     --warning-text: #ffb340;
     --danger: #ff453a;
@@ -383,7 +389,123 @@ body {
 
 .card h3 {
   margin: 0;
-  font-size: 1.02rem;
+  font-size: 1.06rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+/* Titoli sezione e card in stile Apple Grouped */
+.group-heading {
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  padding: 4px 6px 0;
+  margin: 6px 0 -4px;
+}
+
+.card-header-bar {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.multi-account-toggle-row {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.editor-section-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.editor-section-divider::before,
+.editor-section-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--divider-strong);
+}
+
+.account-editor-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 16px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.account-editor-card.is-multi {
+  border-color: rgba(0, 122, 255, 0.35);
+  border-left: 4px solid var(--accent);
+}
+
+.account-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.account-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.quick-email-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.quick-email-option {
+  width: 100%;
+  text-align: left;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.quick-email-option.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
 }
 
 /* Promemoria backup */
@@ -709,9 +831,9 @@ body {
 }
 
 .field > span {
-  font-size: 0.86rem;
-  font-weight: 500;
-  color: var(--muted);
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--label-text);
 }
 
 .req-star {
@@ -720,6 +842,7 @@ body {
 }
 
 input[type="text"],
+input[type="email"],
 input[type="password"],
 input[type="url"],
 input[type="number"],
