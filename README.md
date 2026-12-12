@@ -14,14 +14,14 @@ My-PWA/
 ├── apps/                     # Una cartella indipendente per ogni singola PWA
 │   ├── password-vault/       # PW Vault — gestore password personale cifrato (AES-256-GCM)
 │   │   ├── index.html        # Interfaccia iPhone-first + CSP restrittiva
-│   │   ├── styles.css        # Stili light/dark automatico, safe area iOS e header sticky
-│   │   ├── app.js            # Logica applicativa, auto-lock, Trova, categorie, backup
+│   │   ├── styles.css        # Temi Apple-style (Monocromatico/Oro/Smeraldo/Indaco), Glass e animazioni
+│   │   ├── app.js            # Logica applicativa, auto-lock, Trova, categorie, aspetto, backup
 │   │   ├── brand-icons.js    # Libreria offline 55+ loghi SVG + processore loghi personalizzati
 │   │   ├── crypto.js         # Motore crittografico puro (PBKDF2-SHA256 + AES-256-GCM + KEK/DEK + slot Face ID PRF)
 │   │   ├── webauthn.js       # Modulo WebAuthn + estensione PRF per sblocco rapido con Face ID su iOS
-│   │   ├── storage.js        # Persistenza cifrata su IndexedDB e stato backup/lockout
+│   │   ├── storage.js        # Persistenza cifrata su IndexedDB, preferenze aspetto e stato backup/lockout
 │   │   ├── manifest.json     # Configurazione PWA (PW Vault, standalone, icone)
-│   │   ├── sw.js             # Service Worker 100% offline (pw-vault-v1.7.0) con bypass cache HTTP e banner aggiornamento
+│   │   ├── sw.js             # Service Worker 100% offline (pw-vault-v1.8.0) con bypass cache HTTP e banner aggiornamento
 │   │   ├── icon.svg          # Icona vettoriale
 │   │   ├── icon-180.png      # Icona Apple Touch 180x180 per schermata Home iOS
 │   │   ├── icon-512.png      # Icona PWA 512x512
@@ -45,7 +45,7 @@ My-PWA/
 
 | App | Cartella | Link diretto (HTTPS) | Stato | Descrizione |
 | :--- | :--- | :--- | :--- | :--- |
-| **PW Vault** | `apps/password-vault/` | `https://andek3vin.github.io/My-PWA/apps/password-vault/` | Attiva (`v1.7.0`) | Gestore password personale cifrato in locale (`PBKDF2` + `AES-256-GCM`, `KEK/DEK`), con sblocco rapido Face ID, dashboard categorie colorate (`Importanti`, `Mail`, `Gaming`, `Finanza`, `Varie`), 55+ loghi servizi offline + loghi da foto cifrati, barra 50/50 `Tutte / Preferiti`, editor multi-account a riquadri, selettore email rapide, ricerca, duplicati, auto-distruzione locale opzionale e backup `.vault.json` completo. |
+| **PW Vault** | `apps/password-vault/` | `https://andek3vin.github.io/My-PWA/apps/password-vault/` | Attiva (`v1.8.0`) | Gestore password personale cifrato in locale (`PBKDF2` + `AES-256-GCM`, `KEK/DEK`), con sblocco rapido Face ID, tema predefinito Monocromatico Titanio (con 4 palette, modalità Chiaro/Scuro/Auto, effetto Glass e animazioni iOS configurabili nella sezione Aspetto & Stile), dashboard categorie colorate (`Importanti`, `Mail`, `Gaming`, `Finanza`, `Varie`), 55+ loghi servizi offline con rimozione rapida + loghi da foto cifrati, barra 50/50 `Tutte / Preferiti`, editor multi-account a riquadri, selettore email rapide, ricerca, duplicati, auto-distruzione locale opzionale e backup `.vault.json` completo. |
 | **Test PWA** | `apps/test-pwa/` | `https://andek3vin.github.io/My-PWA/apps/test-pwa/` | Attiva (test) | App di prova per verificare pubblicazione HTTPS, installazione in Home e storage locale offline. |
 
 *(Le prossime app — come la gestione password e la dieta — verranno aggiunte ognuna in una propria sottocartella dentro `apps/`.)*

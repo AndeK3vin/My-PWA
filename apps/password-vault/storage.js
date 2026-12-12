@@ -12,6 +12,15 @@ const STORE_VAULT = 'vault';
 const STORE_META = 'meta';
 const PRIMARY_VAULT_KEY = 'primary';
 
+export const VALID_THEME_PALETTES = [
+  'monochrome',
+  'titanium-gold',
+  'obsidian-emerald',
+  'graphite-indigo',
+];
+
+export const VALID_THEME_MODES = ['auto', 'dark', 'light'];
+
 export const DEFAULT_SETTINGS = {
   backgroundLockSeconds: 30,
   inactivityLockMinutes: 2,
@@ -22,6 +31,12 @@ export const DEFAULT_SETTINGS = {
   backupFolderNote: '',
   autoWipeEnabled: false,
   autoWipeMaxAttempts: 10,
+  themePalette: 'monochrome',
+  themeMode: 'auto',
+  uiGlass: true,
+  uiAnimations: true,
+  uiTileStagger: true,
+  uiSheetModals: true,
 };
 
 export const DEFAULT_BACKUP_STATUS = {
@@ -158,6 +173,23 @@ export function sanitizeSettings(raw) {
       50,
       DEFAULT_SETTINGS.autoWipeMaxAttempts
     ),
+    themePalette: VALID_THEME_PALETTES.includes(src.themePalette)
+      ? src.themePalette
+      : DEFAULT_SETTINGS.themePalette,
+    themeMode: VALID_THEME_MODES.includes(src.themeMode)
+      ? src.themeMode
+      : DEFAULT_SETTINGS.themeMode,
+    uiGlass: src.uiGlass === undefined ? DEFAULT_SETTINGS.uiGlass : Boolean(src.uiGlass),
+    uiAnimations:
+      src.uiAnimations === undefined ? DEFAULT_SETTINGS.uiAnimations : Boolean(src.uiAnimations),
+    uiTileStagger:
+      src.uiTileStagger === undefined
+        ? DEFAULT_SETTINGS.uiTileStagger
+        : Boolean(src.uiTileStagger),
+    uiSheetModals:
+      src.uiSheetModals === undefined
+        ? DEFAULT_SETTINGS.uiSheetModals
+        : Boolean(src.uiSheetModals),
   };
 }
 

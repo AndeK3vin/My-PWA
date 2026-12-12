@@ -674,3 +674,58 @@ test('brand-icons: almeno 50 servizi offline e riconoscimento automatico dal tit
   assert.equal(suggestBrandIconForTitle('Intesa Sanpaolo'), 'intesa');
   assert.equal(suggestBrandIconForTitle('Servizio Inventato XYZ'), null);
 });
+
+test('impostazioni Aspetto & Stile: default, retrocompatibilità legacy, sanitizzazione e backup cifrato', async () => {
+  assert.equal(DEFAULT_SETTINGS.themePalette, 'monochrome');
+  assert.equal(DEFAULT_SETTINGS.themeMode, 'auto');
+  assert.equal(DEFAULT_SETTINGS.uiGlass, true);
+  assert.equal(DEFAULT_SETTINGS.uiAnimations, true);
+  assert.equal(DEFAULT_SETTINGS.uiTileStagger, true);
+  assert.equal(DEFAULT_SETTINGS.uiSheetModals, true);
+
+  // Retrocompatibilità con impostazioni legacy prive dei campi aspetto
+  const fromLegacy = sanitizeSettings({ backgroundLockSeconds: 45, backupReminderDays: 7 });
+  assert.equal(fromLegacy.backgroundLockSeconds, 45);
+  assert.equal(fromLegacy.themePalette, 'monochrome');
+  assert.equal(fromLegacy.themeMode, 'auto');
+  assert.equal(fromLegacy.uiGlass, true);
+  assert.equal(fromLegacy.uiAnimations, true);
+  assert.equal(fromLegacy.uiTileStagger, true);
+  assert.equal(fromLegacy.uiSheetModals, true);
+
+  // Fallback sicuro per valori non validi
+  const sanitized = sanitizeSettings({
+    themePalette: 'invalid-theme',
+    themeMode: 'sepia',
+    uiGlass: false,
+    uiAnimations: false,
+    uiTileStagger: false,
+    uiSheetModals: false,
+  });
+  assert.equal(sanitized.themePalette, 'monochrome');
+  assert.equal(sanitized.themeMode, 'auto');
+  assert.equal(sanitized.uiGlass, false);
+  assert.equal(sanitized.uiAnimations, false);
+  assert.equal(sanitized.uiTileStagger, false);
+  assert.equal(sanitized.uiSheetModals, false);
+
+  // Round-trip cifrato nel payload .vault.json
+  const customSettings = sanitizeSettings({
+    themePalette: 'titanium-gold',
+    themeMode: 'dark',
+    uiGlass: false,
+    uiAnimations: true,
+    uiTileStagger: false,
+    uiSheetModals: true,
+  });
+  const vaultData = createEmptyVaultData(customSettings);
+  const { envelope } = await createEncryptedVault('ThemeMaster!1', vaultData, FAST_OPTS);
+  const unlocked = await unlockVault(parseAndValidateEnvelope(serializeEnvelope(envelope)), 'ThemeMaster!1');
+  const restored = sanitizeSettings(unlocked.data.settings);
+  assert.equal(restored.themePalette, 'titanium-gold');
+  assert.equal(restored.themeMode, 'dark');
+  assert.equal(restored.uiGlass, false);
+  assert.equal(restored.uiAnimations, true);
+  assert.equal(restored.uiTileStagger, false);
+  assert.equal(restored.uiSheetModals, true);
+});

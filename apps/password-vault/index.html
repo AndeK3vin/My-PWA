@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="it">
+<html lang="it" data-theme="monochrome" data-color-scheme="auto" data-glass="on" data-animations="on" data-stagger="on" data-sheet-modals="on">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
@@ -10,8 +10,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="PW Vault" />
-  <meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)" />
-  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
+  <meta id="meta-theme-color-light" name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)" />
+  <meta id="meta-theme-color-dark" name="theme-color" content="#000000" media="(prefers-color-scheme: dark)" />
   <title>PW Vault</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
@@ -112,7 +112,7 @@
         Importa da backup (.vault.json)
       </button>
 
-      <p class="version-footnote">PW Vault <span class="app-version">v1.7.0</span> · 100% locale e offline</p>
+      <p class="version-footnote">PW Vault <span class="app-version">v1.8.0</span> · 100% locale e offline</p>
     </div>
   </section>
 
@@ -156,7 +156,7 @@
         </button>
       </form>
 
-      <p class="version-footnote">PW Vault <span class="app-version">v1.7.0</span> · Cifratura AES-256-GCM</p>
+      <p class="version-footnote">PW Vault <span class="app-version">v1.8.0</span> · Cifratura AES-256-GCM</p>
     </div>
   </section>
 
@@ -166,7 +166,7 @@
       <div class="header-top">
         <div class="brand-group">
           <h1 class="brand-title">PW Vault</h1>
-          <span class="version-pill app-version">v1.7.0</span>
+          <span class="version-pill app-version">v1.8.0</span>
         </div>
 
         <div class="header-actions">
@@ -300,7 +300,10 @@
                 <span id="editor-logo-label" class="small-text">Iniziale predefinita</span>
                 <button id="btn-apply-suggested-logo" type="button" class="btn-inline-link hidden"></button>
               </div>
-              <button id="btn-choose-logo" type="button" class="btn btn-secondary btn-compact">Scegli logo</button>
+              <div class="service-logo-actions">
+                <button id="btn-choose-logo" type="button" class="btn btn-secondary btn-compact">Scegli logo</button>
+                <button id="btn-remove-logo" type="button" class="btn btn-danger-outline btn-compact hidden">Rimuovi</button>
+              </div>
             </div>
           </div>
 
@@ -366,7 +369,7 @@
     <header class="sticky-header sub-header">
       <button id="settings-back" type="button" class="btn-text">← Indietro</button>
       <h2 class="sub-title">Impostazioni &amp; Backup</h2>
-      <span class="version-pill app-version">v1.7.0</span>
+      <span class="version-pill app-version">v1.8.0</span>
     </header>
 
     <main class="main-content stack">
@@ -392,6 +395,81 @@
           <strong>Come salvarlo e portarlo su altri dispositivi:</strong>
           su iPhone tocca <em>Esporta backup cifrato</em> → nel menu scegli <em>Salva su File</em> e seleziona la tua cartella (es. <em>iCloud Drive</em> o <em>Synology Drive</em>). Il file cifrato include <strong>password, campi personalizzati, categorie e tutte le impostazioni</strong> per creare un clone identico su qualsiasi altro telefono o PC.
         </div>
+      </section>
+
+      <div class="group-heading">Aspetto &amp; Stile</div>
+
+      <!-- Aspetto, Palette e Animazioni -->
+      <section class="card stack-sm" id="settings-appearance-card">
+        <div class="card-header-bar">
+          <h3>🎨 Aspetto, colori e animazioni</h3>
+        </div>
+
+        <div class="field">
+          <span>Palette colori</span>
+          <div id="theme-palette-grid" class="theme-swatch-grid" role="group" aria-label="Palette colori">
+            <button type="button" class="theme-swatch-btn" data-palette="monochrome">
+              <span class="swatch-dot swatch-monochrome" aria-hidden="true"></span>
+              <span class="swatch-label">Monocromatico</span>
+            </button>
+            <button type="button" class="theme-swatch-btn" data-palette="titanium-gold">
+              <span class="swatch-dot swatch-titanium-gold" aria-hidden="true"></span>
+              <span class="swatch-label">Titanio &amp; Oro</span>
+            </button>
+            <button type="button" class="theme-swatch-btn" data-palette="obsidian-emerald">
+              <span class="swatch-dot swatch-obsidian-emerald" aria-hidden="true"></span>
+              <span class="swatch-label">Smeraldo</span>
+            </button>
+            <button type="button" class="theme-swatch-btn" data-palette="graphite-indigo">
+              <span class="swatch-dot swatch-graphite-indigo" aria-hidden="true"></span>
+              <span class="swatch-label">Indaco Pro</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="field">
+          <span>Modalità</span>
+          <div id="theme-mode-control" class="segmented-control" role="group" aria-label="Modalità chiaro o scuro">
+            <button type="button" class="segmented-btn" data-mode="auto">Automatico</button>
+            <button type="button" class="segmented-btn" data-mode="dark">Scuro</button>
+            <button type="button" class="segmented-btn" data-mode="light">Chiaro</button>
+          </div>
+        </div>
+
+        <div class="settings-toggle-list">
+          <label class="checkbox-row settings-toggle-row">
+            <span class="toggle-text">
+              <strong>Effetto vetro satinato (Glass)</strong>
+              <small class="muted">Sfocatura traslucida sulla barra in alto</small>
+            </span>
+            <input id="set-ui-glass" type="checkbox" />
+          </label>
+          <label class="checkbox-row settings-toggle-row">
+            <span class="toggle-text">
+              <strong>Animazioni e transizioni</strong>
+              <small class="muted">Passaggi morbidi tra schermate, feedback tasti e toast</small>
+            </span>
+            <input id="set-ui-animations" type="checkbox" />
+          </label>
+          <label class="checkbox-row settings-toggle-row">
+            <span class="toggle-text">
+              <strong>Ingresso sfalsato categorie</strong>
+              <small class="muted">Comparsa in rapida sequenza dei 5 quadrati</small>
+            </span>
+            <input id="set-ui-tile-stagger" type="checkbox" />
+          </label>
+          <label class="checkbox-row settings-toggle-row">
+            <span class="toggle-text">
+              <strong>Modali stile iOS Sheet</strong>
+              <small class="muted">Finestre di scelta scorrevoli dal basso su iPhone</small>
+            </span>
+            <input id="set-ui-sheet-modals" type="checkbox" />
+          </label>
+        </div>
+
+        <p class="muted small-text">
+          Le preferenze di stile si applicano subito e vengono incluse nei tuoi backup <code>.vault.json</code>.
+        </p>
       </section>
 
       <div class="group-heading">Sicurezza &amp; Blocco</div>
@@ -556,7 +634,7 @@
           <h3>🔄 Aggiornamento applicazione</h3>
         </div>
         <p class="muted small-text">
-          Versione installata: <strong class="app-version">v1.7.0</strong>. Controlla manualmente se è presente una versione più recente su GitHub Pages (i tuoi dati locali restano intatti).
+          Versione installata: <strong class="app-version">v1.8.0</strong>. Controlla manualmente se è presente una versione più recente su GitHub Pages (i tuoi dati locali restano intatti).
         </p>
         <button id="btn-check-update" type="button" class="btn btn-secondary btn-full">
           Controlla aggiornamenti
@@ -577,7 +655,7 @@
       </section>
 
       <p class="version-footnote">
-        PW Vault <span class="app-version">v1.7.0</span> · PBKDF2-SHA256 (600.000) + AES-256-GCM
+        PW Vault <span class="app-version">v1.8.0</span> · PBKDF2-SHA256 (600.000) + AES-256-GCM
       </p>
     </main>
   </section>
@@ -589,6 +667,7 @@
   <!-- Modale generica (Importazione backup / Conferme) -->
   <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
     <div class="modal-card">
+      <div class="modal-sheet-handle" aria-hidden="true"></div>
       <h3 id="modal-title"></h3>
       <div id="modal-body" class="stack-sm"></div>
       <div id="modal-actions" class="modal-actions"></div>
@@ -596,7 +675,7 @@
   </div>
 
   <!-- Toast feedback rapido -->
-  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" aria-hidden="true"></div>
 
   <script type="module" src="./app.js"></script>
 </body>

@@ -53,8 +53,22 @@ import {
   shouldAutoWipeVault,
 } from './storage.js';
 
-const APP_VERSION = 'v1.7.0';
+const APP_VERSION = 'v1.8.0';
 const PROTECTED_CATEGORY = 'Varie';
+
+const THEME_META_BG = {
+  monochrome: { light: '#f5f5f7', dark: '#000000' },
+  'titanium-gold': { light: '#f6f5f1', dark: '#0b0b0d' },
+  'obsidian-emerald': { light: '#f3f6f5', dark: '#090d0c' },
+  'graphite-indigo': { light: '#f5f5fa', dark: '#0a0a0f' },
+};
+
+const systemDarkQuery =
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-color-scheme: dark)')
+    : null;
+
+const copyFeedbackTimers = new WeakMap();
 
 // Stato applicativo (i dati decifrati e la DEK vivono SOLO qui in RAM e vengono azzerati al blocco)
 const state = {
@@ -104,10 +118,90 @@ function isUnlocked() {
   return Boolean(state.dekKey && state.vaultData);
 }
 
+function resolveColorScheme(mode = state.settings?.themeMode) {
+  if (mode === 'dark' || mode === 'light') return mode;
+  return systemDarkQuery?.matches ? 'dark' : 'light';
+}
+
+function renderAppearanceSettingsUI() {
+  const s = state.settings || DEFAULT_SETTINGS;
+
+  document.querySelectorAll('#theme-palette-grid .theme-swatch-btn').forEach((btn) => {
+    const active = btn.dataset.palette === s.themePalette;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+
+  document.querySelectorAll('#theme-mode-control .segmented-btn').forEach((btn) => {
+    const active = btn.dataset.mode === s.themeMode;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+
+  const glassEl = $('set-ui-glass');
+  const animEl = $('set-ui-animations');
+  const staggerEl = $('set-ui-tile-stagger');
+  const sheetEl = $('set-ui-sheet-modals');
+  if (glassEl) glassEl.checked = Boolean(s.uiGlass);
+  if (animEl) animEl.checked = Boolean(s.uiAnimations);
+  if (staggerEl) {
+    staggerEl.checked = Boolean(s.uiTileStagger);
+    staggerEl.disabled = !s.uiAnimations;
+    const row = staggerEl.closest('.settings-toggle-row');
+    if (row) row.classList.toggle('is-disabled', !s.uiAnimations);
+  }
+  if (sheetEl) sheetEl.checked = Boolean(s.uiSheetModals);
+}
+
+function applyAppearancePreferences(settings = state.settings) {
+  const s = settings || DEFAULT_SETTINGS;
+  const root = document.documentElement;
+  const resolved = resolveColorScheme(s.themeMode);
+
+  root.dataset.theme = s.themePalette || 'monochrome';
+  root.dataset.colorScheme = s.themeMode || 'auto';
+  root.dataset.resolvedScheme = resolved;
+  root.dataset.glass = s.uiGlass ? 'on' : 'off';
+  root.dataset.animations = s.uiAnimations ? 'on' : 'off';
+  root.dataset.stagger = s.uiTileStagger ? 'on' : 'off';
+  root.dataset.sheetModals = s.uiSheetModals ? 'on' : 'off';
+
+  const bgPalette = THEME_META_BG[root.dataset.theme] || THEME_META_BG.monochrome;
+  const lightMeta = $('meta-theme-color-light');
+  const darkMeta = $('meta-theme-color-dark');
+  if (lightMeta) {
+    lightMeta.content = resolved === 'dark' && s.themeMode === 'dark' ? bgPalette.dark : bgPalette.light;
+  }
+  if (darkMeta) {
+    darkMeta.content = resolved === 'light' && s.themeMode === 'light' ? bgPalette.light : bgPalette.dark;
+  }
+
+  renderAppearanceSettingsUI();
+}
+
+async function updateAppearanceSetting(patch) {
+  state.settings = await saveSettings({ ...state.settings, ...patch });
+  applyAppearancePreferences(state.settings);
+  if (isUnlocked()) {
+    await persistVaultChanges(false);
+  }
+}
+
 function showView(name) {
+  const viewChanged = state.currentView !== name;
   state.currentView = name;
   for (const [key, el] of Object.entries(views)) {
-    el.classList.toggle('hidden', key !== name);
+    const isTarget = key === name;
+    el.classList.toggle('hidden', !isTarget);
+    if (isTarget) {
+      if (viewChanged && state.settings?.uiAnimations) {
+        el.classList.remove('view-enter');
+        void el.offsetWidth;
+        el.classList.add('view-enter');
+      } else if (!state.settings?.uiAnimations) {
+        el.classList.remove('view-enter');
+      }
+    }
   }
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
@@ -115,10 +209,12 @@ function showView(name) {
 function showToast(message) {
   const el = $('toast');
   el.textContent = message;
-  el.classList.remove('hidden');
+  el.setAttribute('aria-hidden', 'false');
+  el.classList.add('is-visible');
   clearTimeout(state.toastTimerId);
   state.toastTimerId = setTimeout(() => {
-    el.classList.add('hidden');
+    el.classList.remove('is-visible');
+    el.setAttribute('aria-hidden', 'true');
   }, 2600);
 }
 
@@ -145,7 +241,7 @@ function isSafeHttpUrl(url) {
   }
 }
 
-async function copyToClipboard(text, label = 'Testo') {
+async function copyToClipboard(text, label = 'Testo', triggerBtn = null) {
   if (!text) return;
   try {
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -160,6 +256,21 @@ async function copyToClipboard(text, label = 'Testo') {
       ta.select();
       document.execCommand('copy');
       ta.remove();
+    }
+    if (triggerBtn) {
+      const prevTimer = copyFeedbackTimers.get(triggerBtn);
+      if (prevTimer) clearTimeout(prevTimer);
+      if (!triggerBtn.dataset.origLabel) {
+        triggerBtn.dataset.origLabel = triggerBtn.textContent;
+      }
+      triggerBtn.textContent = '✓ Copiato';
+      triggerBtn.classList.add('btn-copied');
+      const timerId = setTimeout(() => {
+        triggerBtn.textContent = triggerBtn.dataset.origLabel || 'Copia';
+        triggerBtn.classList.remove('btn-copied');
+        copyFeedbackTimers.delete(triggerBtn);
+      }, 1200);
+      copyFeedbackTimers.set(triggerBtn, timerId);
     }
     showToast(`${label} copiato negli appunti`);
   } catch {
@@ -525,6 +636,7 @@ async function handleFaceIdUnlock() {
     state.vaultData = unlocked.data;
     if (unlocked.data.settings) {
       state.settings = await saveSettings(unlocked.data.settings);
+      applyAppearancePreferences(state.settings);
     } else {
       state.vaultData.settings = { ...state.settings };
     }
@@ -533,7 +645,7 @@ async function handleFaceIdUnlock() {
     $('unlock-password').type = 'password';
 
     resetInactivityTimer();
-    renderMainView();
+    renderMainView({ animateStagger: true });
     showView('main');
   } catch (err) {
     errEl.textContent = err.message || 'Impossibile sbloccare con Face ID. Usa la Master Password.';
@@ -709,7 +821,7 @@ function getDuplicateMap() {
   return findDuplicatePasswords(state.vaultData.entries);
 }
 
-function renderMainView() {
+function renderMainView({ animateStagger = false } = {}) {
   if (!isUnlocked()) return;
   updateBackupIndicators();
   renderDualTabs();
@@ -721,7 +833,7 @@ function renderMainView() {
   if (showList) {
     renderEntriesList();
   } else {
-    renderCategoriesGrid();
+    renderCategoriesGrid(animateStagger);
   }
 }
 
@@ -754,13 +866,16 @@ function renderDualTabs() {
   $('tab-favorites').setAttribute('aria-selected', favActive ? 'true' : 'false');
 }
 
-function renderCategoriesGrid() {
+function renderCategoriesGrid(animateStagger = false) {
   const grid = $('categories-grid');
   grid.replaceChildren();
 
   const entries = state.vaultData.entries;
   const categories = state.vaultData.categories;
   const oddCount = categories.length % 2 === 1;
+  const useStagger = Boolean(
+    animateStagger && state.settings?.uiAnimations && state.settings?.uiTileStagger
+  );
 
   categories.forEach((cat, idx) => {
     // Conta i servizi (se un servizio ha più account conta come 1)
@@ -770,6 +885,10 @@ function renderCategoriesGrid() {
     const tile = document.createElement('button');
     tile.type = 'button';
     tile.className = 'category-tile';
+    if (useStagger) {
+      tile.classList.add('tile-stagger');
+      tile.style.setProperty('--tile-index', String(idx));
+    }
     if (oddCount && idx === categories.length - 1) {
       tile.classList.add('span-full');
     }
@@ -1059,7 +1178,7 @@ function createDetailRow({ label, value, secret = false, copyable = false, isUrl
       copyBtn.type = 'button';
       copyBtn.className = 'btn btn-secondary btn-compact';
       copyBtn.textContent = 'Copia';
-      copyBtn.addEventListener('click', () => copyToClipboard(value, label));
+      copyBtn.addEventListener('click', () => copyToClipboard(value, label, copyBtn));
       actions.appendChild(copyBtn);
     }
 
@@ -1251,6 +1370,8 @@ function renderEditorLogoPreview() {
   const preview = $('editor-logo-preview');
   const label = $('editor-logo-label');
   const suggestBtn = $('btn-apply-suggested-logo');
+  const chooseBtn = $('btn-choose-logo');
+  const removeBtn = $('btn-remove-logo');
 
   const title = $('entry-title').value;
   const url = $('entry-url').value;
@@ -1262,11 +1383,17 @@ function renderEditorLogoPreview() {
     const brand = getBrandIconByKey(state.editorIcon.key);
     label.textContent = brand ? `Logo: ${brand.name}` : 'Logo predefinito';
     suggestBtn.classList.add('hidden');
+    chooseBtn.textContent = 'Cambia logo';
+    removeBtn.classList.remove('hidden');
   } else if (state.editorIcon?.type === 'custom') {
     label.textContent = 'Logo personalizzato (salvato nel vault)';
     suggestBtn.classList.add('hidden');
+    chooseBtn.textContent = 'Cambia logo';
+    removeBtn.classList.remove('hidden');
   } else {
     label.textContent = 'Iniziale predefinita';
+    chooseBtn.textContent = 'Scegli logo';
+    removeBtn.classList.add('hidden');
     const suggestedKey = suggestBrandIconForTitle(title, url);
     const suggestedBrand = suggestedKey ? getBrandIconByKey(suggestedKey) : null;
     if (suggestedBrand) {
@@ -1295,13 +1422,16 @@ function openLogoPickerModal() {
 
       const resetBtn = document.createElement('button');
       resetBtn.type = 'button';
-      resetBtn.className = 'btn btn-secondary btn-compact';
-      resetBtn.textContent = 'Usa iniziale';
+      resetBtn.className = state.editorIcon
+        ? 'btn btn-danger-outline btn-compact'
+        : 'btn btn-secondary btn-compact';
+      resetBtn.textContent = '✕ Rimuovi logo';
       resetBtn.addEventListener('click', () => {
         state.editorIcon = null;
         state.editorIconManuallySet = true;
         renderEditorLogoPreview();
         closeModal();
+        showToast('Logo rimosso (verrà usata l\'iniziale)');
       });
 
       actionsRow.append(uploadBtn, resetBtn);
@@ -2157,6 +2287,7 @@ function openSettingsView() {
   $('mp-confirm').value = '';
   $('mp-error').classList.add('hidden');
 
+  renderAppearanceSettingsUI();
   renderSettingsCategories();
   renderSettingsQuickEmails();
   renderFaceIdSettingsUI();
@@ -2437,6 +2568,7 @@ async function handleImportFileSelected(file) {
               state.vaultData = unlocked.data;
               if (unlocked.data.settings) {
                 state.settings = await saveSettings(unlocked.data.settings);
+                applyAppearancePreferences(state.settings);
               }
               state.vaultData.settings = { ...state.settings };
               await saveEncryptedVault(state.envelope);
@@ -2444,7 +2576,7 @@ async function handleImportFileSelected(file) {
               await resetLockoutState();
               closeModal();
               resetInactivityTimer();
-              renderMainView();
+              renderMainView({ animateStagger: true });
               showView('main');
               showToast(
                 unlocked.data.settings
@@ -2461,13 +2593,14 @@ async function handleImportFileSelected(file) {
                 state.vaultData = unlocked.data;
                 if (unlocked.data.settings) {
                   state.settings = await saveSettings(unlocked.data.settings);
+                  applyAppearancePreferences(state.settings);
                 }
                 await persistVaultChanges(false);
                 state.backupStatus = await markBackupExported();
                 updateBackupIndicators();
                 resetInactivityTimer();
                 closeModal();
-                renderMainView();
+                renderMainView({ animateStagger: true });
                 showView('main');
                 showToast(
                   unlocked.data.settings
@@ -2481,11 +2614,12 @@ async function handleImportFileSelected(file) {
                 state.vaultData = result.data;
                 if (result.stats.settingsApplied && result.data.settings) {
                   state.settings = await saveSettings(result.data.settings);
+                  applyAppearancePreferences(state.settings);
                   resetInactivityTimer();
                 }
                 await persistVaultChanges(true);
                 closeModal();
-                renderMainView();
+                renderMainView({ animateStagger: true });
                 showView('main');
                 const extra = result.stats.settingsApplied ? ' + impostazioni' : '';
                 showToast(
@@ -2589,7 +2723,7 @@ function bindEvents() {
       $('setup-password').value = '';
       $('setup-confirm').value = '';
       resetInactivityTimer();
-      renderMainView();
+      renderMainView({ animateStagger: true });
       showView('main');
       showToast('Cassaforte creata con successo');
     } catch (err) {
@@ -2628,6 +2762,7 @@ function bindEvents() {
       state.vaultData = unlocked.data;
       if (unlocked.data.settings) {
         state.settings = await saveSettings(unlocked.data.settings);
+        applyAppearancePreferences(state.settings);
       } else {
         // Migrazione non distruttiva da v1.0.0: mantiene le impostazioni locali correnti
         state.vaultData.settings = { ...state.settings };
@@ -2637,7 +2772,7 @@ function bindEvents() {
       $('unlock-password').type = 'password';
 
       resetInactivityTimer();
-      renderMainView();
+      renderMainView({ animateStagger: true });
       showView('main');
     } catch (err) {
       if (err.code === 'INVALID_PASSWORD') {
@@ -2709,13 +2844,15 @@ function bindEvents() {
 
   // Barra 50% / 50% (Tutte / Preferiti) + navigazione Dashboard
   $('tab-all').addEventListener('click', () => {
-    state.activeFilter = state.activeFilter === 'ALL' ? 'DASHBOARD' : 'ALL';
-    renderMainView();
+    const returningHome = state.activeFilter === 'ALL';
+    state.activeFilter = returningHome ? 'DASHBOARD' : 'ALL';
+    renderMainView({ animateStagger: returningHome });
   });
 
   $('tab-favorites').addEventListener('click', () => {
-    state.activeFilter = state.activeFilter === 'FAVORITES' ? 'DASHBOARD' : 'FAVORITES';
-    renderMainView();
+    const returningHome = state.activeFilter === 'FAVORITES';
+    state.activeFilter = returningHome ? 'DASHBOARD' : 'FAVORITES';
+    renderMainView({ animateStagger: returningHome });
   });
 
   $('btn-back-dashboard').addEventListener('click', () => {
@@ -2723,7 +2860,7 @@ function bindEvents() {
     state.searchQuery = '';
     $('search-input').value = '';
     $('search-clear').classList.add('hidden');
-    renderMainView();
+    renderMainView({ animateStagger: true });
   });
 
   $('dashboard-duplicates-pill').addEventListener('click', () => {
@@ -2909,6 +3046,12 @@ function bindEvents() {
   $('entry-url').addEventListener('input', renderEditorLogoPreview);
   $('entry-category').addEventListener('change', renderEditorLogoPreview);
   $('btn-choose-logo').addEventListener('click', openLogoPickerModal);
+  $('btn-remove-logo').addEventListener('click', () => {
+    state.editorIcon = null;
+    state.editorIconManuallySet = true;
+    renderEditorLogoPreview();
+    showToast('Logo rimosso (verrà usata l\'iniziale)');
+  });
 
   $('btn-apply-suggested-logo').addEventListener('click', () => {
     const key = $('btn-apply-suggested-logo').dataset.brandKey;
@@ -2970,9 +3113,44 @@ function bindEvents() {
 
   $('set-autowipe-enabled').addEventListener('change', syncAutoWipeSettingsUI);
 
+  // Controlli Aspetto & Stile (salvataggio immediato)
+  document.querySelectorAll('#theme-palette-grid .theme-swatch-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      updateAppearanceSetting({ themePalette: btn.dataset.palette });
+    });
+  });
+
+  document.querySelectorAll('#theme-mode-control .segmented-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      updateAppearanceSetting({ themeMode: btn.dataset.mode });
+    });
+  });
+
+  $('set-ui-glass').addEventListener('change', (e) => {
+    updateAppearanceSetting({ uiGlass: e.target.checked });
+  });
+  $('set-ui-animations').addEventListener('change', (e) => {
+    updateAppearanceSetting({ uiAnimations: e.target.checked });
+  });
+  $('set-ui-tile-stagger').addEventListener('change', (e) => {
+    updateAppearanceSetting({ uiTileStagger: e.target.checked });
+  });
+  $('set-ui-sheet-modals').addEventListener('change', (e) => {
+    updateAppearanceSetting({ uiSheetModals: e.target.checked });
+  });
+
+  if (systemDarkQuery && typeof systemDarkQuery.addEventListener === 'function') {
+    systemDarkQuery.addEventListener('change', () => {
+      if (state.settings?.themeMode === 'auto') {
+        applyAppearancePreferences(state.settings);
+      }
+    });
+  }
+
   $('settings-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     state.settings = await saveSettings({
+      ...state.settings,
       backgroundLockSeconds: $('set-bg-lock').value,
       inactivityLockMinutes: $('set-inactivity-lock').value,
       failedAttemptsThreshold: $('set-failed-threshold').value,
@@ -3283,6 +3461,7 @@ async function init() {
     state.settings = settings;
     state.backupStatus = backupStatus;
     state.lockout = lockout;
+    applyAppearancePreferences(state.settings);
 
     if (state.envelope) {
       showView('lock');
