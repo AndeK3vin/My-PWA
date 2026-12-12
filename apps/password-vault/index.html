@@ -112,7 +112,7 @@
         Importa da backup (.vault.json)
       </button>
 
-      <p class="version-footnote">PW Vault <span class="app-version">v1.2.1</span> · 100% locale e offline</p>
+      <p class="version-footnote">PW Vault <span class="app-version">v1.3.0</span> · 100% locale e offline</p>
     </div>
   </section>
 
@@ -156,7 +156,7 @@
         </button>
       </form>
 
-      <p class="version-footnote">PW Vault <span class="app-version">v1.2.1</span> · Cifratura AES-256-GCM</p>
+      <p class="version-footnote">PW Vault <span class="app-version">v1.3.0</span> · Cifratura AES-256-GCM</p>
     </div>
   </section>
 
@@ -166,7 +166,7 @@
       <div class="header-top">
         <div class="brand-group">
           <h1 class="brand-title">PW Vault</h1>
-          <span class="version-pill app-version">v1.2.1</span>
+          <span class="version-pill app-version">v1.3.0</span>
         </div>
 
         <div class="header-actions">
@@ -266,7 +266,7 @@
     <main class="main-content">
       <form id="editor-form" class="card stack" autocomplete="off">
         <label class="field">
-          <span>Titolo / Servizio *</span>
+          <span>Titolo / Servizio <span class="req-star" aria-hidden="true">*</span></span>
           <input id="entry-title" type="text" required placeholder="es. Email personale, Banca, Wi-Fi casa" />
         </label>
 
@@ -288,10 +288,11 @@
         </label>
 
         <label class="field">
-          <span>Username / Email</span>
+          <span>Username / Email <span class="req-star" aria-hidden="true">*</span></span>
           <input
             id="entry-username"
             type="text"
+            required
             autocorrect="off"
             autocapitalize="off"
             spellcheck="false"
@@ -300,11 +301,12 @@
         </label>
 
         <label class="field">
-          <span>Password</span>
+          <span>Password <span class="req-star" aria-hidden="true">*</span></span>
           <div class="input-row">
             <input
               id="entry-password"
               type="password"
+              required
               autocomplete="new-password"
               autocorrect="off"
               autocapitalize="off"
@@ -316,7 +318,7 @@
         </label>
 
         <label class="field">
-          <span>URL (facoltativo)</span>
+          <span>URL</span>
           <input
             id="entry-url"
             type="url"
@@ -356,7 +358,7 @@
     <header class="sticky-header sub-header">
       <button id="settings-back" type="button" class="btn-text">← Indietro</button>
       <h2 class="sub-title">Impostazioni &amp; Backup</h2>
-      <span class="version-pill app-version">v1.2.1</span>
+      <span class="version-pill app-version">v1.3.0</span>
     </header>
 
     <main class="main-content stack">
@@ -431,6 +433,20 @@
             />
           </label>
 
+          <div class="custom-fields-section">
+            <label class="checkbox-row">
+              <input id="set-autowipe-enabled" type="checkbox" />
+              <span>Auto-distruzione locale dopo troppi errori di Master Password (funziona anche offline)</span>
+            </label>
+            <label class="field">
+              <span>Elimina il vault locale dopo quanti errori consecutivi (min. 5)</span>
+              <input id="set-autowipe-max" type="number" min="5" max="50" required />
+            </label>
+            <div id="autowipe-backup-warning" class="info-box warning hidden">
+              <strong>Attenzione:</strong> non risulta ancora nessun backup esportato da questo dispositivo. Esporta prima un file <code>.vault.json</code> per poter ripristinare le password in caso di eliminazione.
+            </div>
+          </div>
+
           <button type="submit" class="btn btn-primary btn-full">Salva preferenze</button>
         </form>
       </section>
@@ -487,7 +503,7 @@
       <section class="card stack-sm">
         <h3>Aggiornamento applicazione</h3>
         <p class="muted small-text">
-          Versione installata: <strong class="app-version">v1.2.1</strong>. Controlla manualmente se è presente una versione più recente su GitHub Pages (i tuoi dati locali restano intatti).
+          Versione installata: <strong class="app-version">v1.3.0</strong>. Controlla manualmente se è presente una versione più recente su GitHub Pages (i tuoi dati locali restano intatti).
         </p>
         <button id="btn-check-update" type="button" class="btn btn-secondary btn-full">
           Controlla aggiornamenti
@@ -506,7 +522,7 @@
       </section>
 
       <p class="version-footnote">
-        PW Vault <span class="app-version">v1.2.1</span> · PBKDF2-SHA256 (600.000) + AES-256-GCM
+        PW Vault <span class="app-version">v1.3.0</span> · PBKDF2-SHA256 (600.000) + AES-256-GCM
       </p>
     </main>
   </section>

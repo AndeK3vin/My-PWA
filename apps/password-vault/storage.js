@@ -20,6 +20,8 @@ export const DEFAULT_SETTINGS = {
   backupReminderDays: 14,
   backupFilePrefix: 'pw-vault-backup',
   backupFolderNote: '',
+  autoWipeEnabled: false,
+  autoWipeMaxAttempts: 10,
 };
 
 export const DEFAULT_BACKUP_STATUS = {
@@ -149,7 +151,23 @@ export function sanitizeSettings(raw) {
     ),
     backupFilePrefix: sanitizeFilePrefix(src.backupFilePrefix),
     backupFolderNote: String(src.backupFolderNote ?? '').trim().slice(0, 120),
+    autoWipeEnabled: Boolean(src.autoWipeEnabled),
+    autoWipeMaxAttempts: clampInt(
+      src.autoWipeMaxAttempts,
+      5,
+      50,
+      DEFAULT_SETTINGS.autoWipeMaxAttempts
+    ),
   };
+}
+
+/**
+ * Restituisce true se l'auto-distruzione locale è attiva e la soglia di errori consecutivi è stata raggiunta.
+ */
+export function shouldAutoWipeVault(failedAttempts, settings = DEFAULT_SETTINGS) {
+  const clean = sanitizeSettings(settings);
+  if (!clean.autoWipeEnabled) return false;
+  return failedAttempts >= clean.autoWipeMaxAttempts;
 }
 
 /**

@@ -619,6 +619,11 @@ body {
   color: var(--muted);
 }
 
+.req-star {
+  color: var(--danger);
+  font-weight: 700;
+}
+
 input[type="text"],
 input[type="password"],
 input[type="url"],

@@ -207,6 +207,8 @@ import {
   calculateLockoutDelaySeconds,
   evaluateBackupReminder,
   buildBackupFileName,
+  sanitizeSettings,
+  shouldAutoWipeVault,
   DEFAULT_SETTINGS,
 } from '../storage.js';
 
@@ -400,4 +402,22 @@ test('slot Face ID (WebAuthn PRF): aggiunta, sblocco, segreto errato, rimozione 
   assert.equal(getFaceIdSlot(withoutFaceId, 'andek3vin.github.io'), null);
   const unlockedAfterRemove = await unlockVault(withoutFaceId, 'MasterBio!2026');
   assert.equal(unlockedAfterRemove.data.entries[0].title, 'Account Biometrico');
+});
+
+test('auto-distruzione locale: disattiva di default, scatta alla soglia, clamp minimo 5 e retrocompatibile', () => {
+  assert.equal(DEFAULT_SETTINGS.autoWipeEnabled, false);
+  assert.equal(shouldAutoWipeVault(100, DEFAULT_SETTINGS), false);
+
+  const enabled = { ...DEFAULT_SETTINGS, autoWipeEnabled: true, autoWipeMaxAttempts: 10 };
+  assert.equal(shouldAutoWipeVault(9, enabled), false);
+  assert.equal(shouldAutoWipeVault(10, enabled), true);
+
+  // Clamp minimo a 5 tentativi per evitare cancellazioni accidentali
+  const clamped = sanitizeSettings({ autoWipeEnabled: true, autoWipeMaxAttempts: 2 });
+  assert.equal(clamped.autoWipeMaxAttempts, 5);
+
+  // Retrocompatibilità con settings precedenti prive dei campi autoWipe
+  const legacy = sanitizeSettings({ backgroundLockSeconds: 45 });
+  assert.equal(legacy.autoWipeEnabled, false);
+  assert.equal(legacy.autoWipeMaxAttempts, 10);
 });

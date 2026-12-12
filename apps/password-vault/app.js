@@ -40,9 +40,10 @@ import {
   calculateLockoutDelaySeconds,
   evaluateBackupReminder,
   buildBackupFileName,
+  shouldAutoWipeVault,
 } from './storage.js';
 
-const APP_VERSION = 'v1.2.1';
+const APP_VERSION = 'v1.3.0';
 const PROTECTED_CATEGORY = 'Altro';
 
 // Stato applicativo (i dati decifrati e la DEK vivono SOLO qui in RAM e vengono azzerati al blocco)
@@ -1008,9 +1009,23 @@ function openEditorView(entryId = null) {
 
 async function saveEditorEntry() {
   const title = $('entry-title').value.trim();
+  const username = $('entry-username').value.trim();
+  const password = $('entry-password').value;
   const errorEl = $('editor-error');
+  errorEl.classList.add('hidden');
+
   if (!title) {
     errorEl.textContent = 'Il campo Titolo / Servizio è obbligatorio.';
+    errorEl.classList.remove('hidden');
+    return;
+  }
+  if (!username) {
+    errorEl.textContent = 'Il campo Username / Email è obbligatorio.';
+    errorEl.classList.remove('hidden');
+    return;
+  }
+  if (!password) {
+    errorEl.textContent = 'Il campo Password è obbligatorio.';
     errorEl.classList.remove('hidden');
     return;
   }
@@ -1078,6 +1093,15 @@ async function saveEditorEntry() {
  * Impostazioni, Categorie, Export/Import Backup
  * ========================================================= */
 
+function syncAutoWipeSettingsUI() {
+  const enabled = $('set-autowipe-enabled').checked;
+  $('set-autowipe-max').disabled = !enabled;
+  $('autowipe-backup-warning').classList.toggle(
+    'hidden',
+    !(enabled && !state.backupStatus.lastBackupAt)
+  );
+}
+
 function openSettingsView() {
   if (!isUnlocked()) return;
   updateBackupIndicators();
@@ -1089,6 +1113,9 @@ function openSettingsView() {
   $('set-reminder-days').value = state.settings.backupReminderDays;
   $('set-backup-prefix').value = state.settings.backupFilePrefix;
   $('set-backup-folder-note').value = state.settings.backupFolderNote;
+  $('set-autowipe-enabled').checked = Boolean(state.settings.autoWipeEnabled);
+  $('set-autowipe-max').value = state.settings.autoWipeMaxAttempts;
+  syncAutoWipeSettingsUI();
 
   $('mp-current').value = '';
   $('mp-new').value = '';
@@ -1536,17 +1563,51 @@ function bindEvents() {
     } catch (err) {
       if (err.code === 'INVALID_PASSWORD') {
         const nextFailed = state.lockout.failedAttempts + 1;
+
+        if (shouldAutoWipeVault(nextFailed, state.settings)) {
+          const maxAttempts = state.settings.autoWipeMaxAttempts;
+          clearInterval(state.lockoutIntervalId);
+          await wipeLocalStorage();
+          state.envelope = null;
+          state.dekKey = null;
+          state.vaultData = null;
+          state.backupStatus = { lastBackupAt: null, pendingChangesCount: 0 };
+          state.lockout = { failedAttempts: 0, lockedUntil: 0 };
+          $('unlock-password').value = '';
+          $('unlock-password').type = 'password';
+          $('unlock-error').classList.add('hidden');
+          $('lockout-banner').classList.add('hidden');
+          showView('setup');
+          openModal({
+            title: 'Archivio locale eliminato',
+            buildBody: (body) => {
+              const p = document.createElement('p');
+              p.className = 'muted small-text';
+              p.textContent = `Sono stati raggiunti ${maxAttempts} errori consecutivi di Master Password. Per sicurezza, il vault locale su questo dispositivo è stato cancellato. Puoi ripristinarlo importando il tuo file di backup .vault.json.`;
+              body.appendChild(p);
+            },
+            actions: [{ label: 'OK', className: 'btn btn-primary', onClick: closeModal }],
+          });
+          return;
+        }
+
         const delaySec = calculateLockoutDelaySeconds(nextFailed, state.settings);
         const lockedUntil = delaySec > 0 ? Date.now() + delaySec * 1000 : 0;
         state.lockout = await saveLockoutState({ failedAttempts: nextFailed, lockedUntil });
 
         const threshold = state.settings.failedAttemptsThreshold;
         const mod = nextFailed % threshold;
-        if (delaySec > 0) {
-          errEl.textContent = `Master Password errata (${nextFailed} errori). Blocco temporaneo di ${delaySec}s.`;
-        } else {
-          errEl.textContent = `Master Password non valida (tentativo ${mod}/${threshold} prima del ritardo).`;
+        let msg =
+          delaySec > 0
+            ? `Master Password errata (${nextFailed} errori). Blocco temporaneo di ${delaySec}s.`
+            : `Master Password non valida (tentativo ${mod}/${threshold} prima del ritardo).`;
+
+        if (state.settings.autoWipeEnabled) {
+          const remainingBeforeWipe = Math.max(1, state.settings.autoWipeMaxAttempts - nextFailed);
+          msg += ` · Rimangono ${remainingBeforeWipe} ${remainingBeforeWipe === 1 ? 'tentativo' : 'tentativi'} prima dell'auto-distruzione locale.`;
         }
+
+        errEl.textContent = msg;
         errEl.classList.remove('hidden');
         updateLockoutUI();
       } else {
@@ -1696,6 +1757,8 @@ function bindEvents() {
     if (file) handleImportFileSelected(file);
   });
 
+  $('set-autowipe-enabled').addEventListener('change', syncAutoWipeSettingsUI);
+
   $('settings-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     state.settings = await saveSettings({
@@ -1706,7 +1769,10 @@ function bindEvents() {
       backupReminderDays: $('set-reminder-days').value,
       backupFilePrefix: $('set-backup-prefix').value,
       backupFolderNote: $('set-backup-folder-note').value,
+      autoWipeEnabled: $('set-autowipe-enabled').checked,
+      autoWipeMaxAttempts: $('set-autowipe-max').value,
     });
+    syncAutoWipeSettingsUI();
     if (isUnlocked()) {
       await persistVaultChanges(true);
     }
