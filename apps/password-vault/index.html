@@ -112,7 +112,7 @@
         Importa da backup (.vault.json)
       </button>
 
-      <p class="version-footnote">PW Vault <span class="app-version">v1.6.0</span> · 100% locale e offline</p>
+      <p class="version-footnote">PW Vault <span class="app-version">v1.7.0</span> · 100% locale e offline</p>
     </div>
   </section>
 
@@ -156,7 +156,7 @@
         </button>
       </form>
 
-      <p class="version-footnote">PW Vault <span class="app-version">v1.6.0</span> · Cifratura AES-256-GCM</p>
+      <p class="version-footnote">PW Vault <span class="app-version">v1.7.0</span> · Cifratura AES-256-GCM</p>
     </div>
   </section>
 
@@ -166,7 +166,7 @@
       <div class="header-top">
         <div class="brand-group">
           <h1 class="brand-title">PW Vault</h1>
-          <span class="version-pill app-version">v1.6.0</span>
+          <span class="version-pill app-version">v1.7.0</span>
         </div>
 
         <div class="header-actions">
@@ -201,10 +201,10 @@
       <!-- Barra doppia 50% / 50%: Tutte e Preferiti -->
       <div class="dual-tabs" role="tablist" aria-label="Vista rapida">
         <button id="tab-all" type="button" class="dual-tab" role="tab" aria-selected="false">
-          Tutte <span id="tab-all-count" class="dual-tab-count">0</span>
+          Tutte (<span id="tab-all-count">0</span>)
         </button>
         <button id="tab-favorites" type="button" class="dual-tab" role="tab" aria-selected="false">
-          ★ Preferiti <span id="tab-fav-count" class="dual-tab-count">0</span>
+          ★ Preferiti (<span id="tab-fav-count">0</span>)
         </button>
       </div>
     </header>
@@ -245,11 +245,16 @@
 
     <main class="main-content stack">
       <div class="detail-hero">
-        <div class="detail-title-row">
-          <h2 id="detail-title"></h2>
-          <span id="detail-category" class="tag"></span>
+        <div class="detail-hero-row">
+          <div id="detail-avatar" class="detail-avatar" aria-hidden="true"></div>
+          <div class="detail-hero-text">
+            <div class="detail-title-row">
+              <h2 id="detail-title"></h2>
+              <span id="detail-category" class="tag"></span>
+            </div>
+            <p id="detail-updated" class="muted small-text"></p>
+          </div>
         </div>
-        <p id="detail-updated" class="muted small-text"></p>
       </div>
 
       <div id="detail-accounts-bar" class="accounts-bar"></div>
@@ -286,6 +291,18 @@
             <span>Titolo / Servizio <span class="req-star" aria-hidden="true">*</span></span>
             <input id="entry-title" type="text" required placeholder="es. Email personale, Banca, Wi-Fi casa" />
           </label>
+
+          <div class="field">
+            <span>Logo del servizio</span>
+            <div class="service-logo-row">
+              <div id="editor-logo-preview" class="service-logo-preview" aria-hidden="true"></div>
+              <div class="service-logo-info">
+                <span id="editor-logo-label" class="small-text">Iniziale predefinita</span>
+                <button id="btn-apply-suggested-logo" type="button" class="btn-inline-link hidden"></button>
+              </div>
+              <button id="btn-choose-logo" type="button" class="btn btn-secondary btn-compact">Scegli logo</button>
+            </div>
+          </div>
 
           <div class="field">
             <span>Categoria</span>
@@ -349,7 +366,7 @@
     <header class="sticky-header sub-header">
       <button id="settings-back" type="button" class="btn-text">← Indietro</button>
       <h2 class="sub-title">Impostazioni &amp; Backup</h2>
-      <span class="version-pill app-version">v1.6.0</span>
+      <span class="version-pill app-version">v1.7.0</span>
     </header>
 
     <main class="main-content stack">
@@ -539,7 +556,7 @@
           <h3>🔄 Aggiornamento applicazione</h3>
         </div>
         <p class="muted small-text">
-          Versione installata: <strong class="app-version">v1.6.0</strong>. Controlla manualmente se è presente una versione più recente su GitHub Pages (i tuoi dati locali restano intatti).
+          Versione installata: <strong class="app-version">v1.7.0</strong>. Controlla manualmente se è presente una versione più recente su GitHub Pages (i tuoi dati locali restano intatti).
         </p>
         <button id="btn-check-update" type="button" class="btn btn-secondary btn-full">
           Controlla aggiornamenti
@@ -560,13 +577,14 @@
       </section>
 
       <p class="version-footnote">
-        PW Vault <span class="app-version">v1.6.0</span> · PBKDF2-SHA256 (600.000) + AES-256-GCM
+        PW Vault <span class="app-version">v1.7.0</span> · PBKDF2-SHA256 (600.000) + AES-256-GCM
       </p>
     </main>
   </section>
 
-  <!-- Input file nascosto per import backup -->
+  <!-- Input file nascosto per import backup e per caricamento logo -->
   <input id="import-file-input" type="file" accept=".json,.vault.json,application/json" class="hidden" />
+  <input id="logo-file-input" type="file" accept="image/*" class="hidden" />
 
   <!-- Modale generica (Importazione backup / Conferme) -->
   <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">

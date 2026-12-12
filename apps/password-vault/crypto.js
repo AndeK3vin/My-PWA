@@ -208,6 +208,33 @@ export function normalizeAccount(raw, fallbackId = null) {
   };
 }
 
+export function normalizeIcon(rawIcon) {
+  if (!rawIcon || typeof rawIcon !== 'object') return null;
+
+  if (rawIcon.type === 'preset') {
+    const key = String(rawIcon.key ?? '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, '')
+      .slice(0, 40);
+    return key ? { type: 'preset', key } : null;
+  }
+
+  if (rawIcon.type === 'custom') {
+    const dataUrl = typeof rawIcon.dataUrl === 'string' ? rawIcon.dataUrl : '';
+    const isAllowedMime =
+      dataUrl.startsWith('data:image/png;base64,') ||
+      dataUrl.startsWith('data:image/webp;base64,') ||
+      dataUrl.startsWith('data:image/jpeg;base64,');
+    if (isAllowedMime && dataUrl.length <= 80000) {
+      return { type: 'custom', dataUrl };
+    }
+    return null;
+  }
+
+  return null;
+}
+
 export function normalizeEntry(raw) {
   const now = new Date().toISOString();
   const id = typeof raw?.id === 'string' && raw.id.trim() ? raw.id : generateId();
@@ -249,6 +276,7 @@ export function normalizeEntry(raw) {
     category: String(raw?.category ?? 'Varie').trim() || 'Varie',
     url: String(raw?.url ?? '').trim(),
     favorite: Boolean(raw?.favorite),
+    icon: normalizeIcon(raw?.icon),
     accounts,
     createdAt,
     updatedAt,

@@ -14,8 +14,10 @@ import {
   mergeVaultData,
   findDuplicatePasswords,
   createEmptyVaultData,
+  normalizeIcon,
   DEFAULT_PBKDF2_ITERATIONS,
 } from '../crypto.js';
+import { BRAND_ICONS, suggestBrandIconForTitle } from '../brand-icons.js';
 
 // Nei test rapidi usiamo 100.000 iterazioni (minimo consentito) per veloci verifiche,
 // ma testiamo anche il default reale a 600.000 iterazioni.
@@ -625,4 +627,50 @@ test('migrazione v3 -> v4: mappa categorie predefinite e preserva categorie usat
   assert.equal(byId.get('v3-3').category, 'Varie');
   assert.equal(byId.get('v3-4').category, 'Università');
   assert.equal(byId.get('v3-5').category, 'Lavoro');
+});
+
+test('loghi servizio (preset e custom cifrato): salvataggio, sanitizzazione sicura e persistenza nel backup', async () => {
+  const sampleCustomDataUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+  const data = createEmptyVaultData();
+  data.entries.push(
+    {
+      id: 'logo-1',
+      title: 'Gmail',
+      category: 'Mail',
+      icon: { type: 'preset', key: 'gmail' },
+      accounts: [{ id: 'a1', email: 'test@gmail.com', password: 'p1' }],
+    },
+    {
+      id: 'logo-2',
+      title: 'Banca Locale',
+      category: 'Finanza',
+      icon: { type: 'custom', dataUrl: sampleCustomDataUrl },
+      accounts: [{ id: 'a2', username: 'mario', password: 'p2' }],
+    }
+  );
+
+  const { envelope } = await createEncryptedVault('LogoMaster!1', data, FAST_OPTS);
+  const serialized = serializeEnvelope(envelope);
+  assert.equal(serialized.includes('iVBORw0KGgo'), false, 'Il logo personalizzato deve essere cifrato nel backup');
+
+  const unlocked = await unlockVault(parseAndValidateEnvelope(serialized), 'LogoMaster!1');
+  assert.deepEqual(unlocked.data.entries[0].icon, { type: 'preset', key: 'gmail' });
+  assert.deepEqual(unlocked.data.entries[1].icon, { type: 'custom', dataUrl: sampleCustomDataUrl });
+
+  // Sanitizzazione: blocca URL esterni, javascript: e SVG data-URL
+  assert.equal(normalizeIcon({ type: 'custom', dataUrl: 'https://evil.test/logo.png' }), null);
+  assert.equal(normalizeIcon({ type: 'custom', dataUrl: 'javascript:alert(1)' }), null);
+  assert.equal(normalizeIcon({ type: 'custom', dataUrl: 'data:image/svg+xml;base64,PHN2Zz4=' }), null);
+  assert.equal(normalizeIcon({ type: 'custom', dataUrl: 'data:image/png;base64,' + 'A'.repeat(85000) }), null);
+});
+
+test('brand-icons: almeno 50 servizi offline e riconoscimento automatico dal titolo', () => {
+  assert.equal(BRAND_ICONS.length >= 50, true);
+  assert.equal(suggestBrandIconForTitle('Gmail'), 'gmail');
+  assert.equal(suggestBrandIconForTitle('Steam'), 'steam');
+  assert.equal(suggestBrandIconForTitle('PlayStation Network'), 'playstation');
+  assert.equal(suggestBrandIconForTitle('PayPal'), 'paypal');
+  assert.equal(suggestBrandIconForTitle('Intesa Sanpaolo'), 'intesa');
+  assert.equal(suggestBrandIconForTitle('Servizio Inventato XYZ'), null);
 });

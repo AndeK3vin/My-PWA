@@ -25,6 +25,15 @@ import {
 } from './webauthn.js';
 
 import {
+  BRAND_ICONS,
+  getBrandIconByKey,
+  suggestBrandIconForTitle,
+  createBrandSvgElement,
+  renderEntryAvatar,
+  processLogoImageFile,
+} from './brand-icons.js';
+
+import {
   DEFAULT_SETTINGS,
   loadEncryptedVault,
   saveEncryptedVault,
@@ -44,7 +53,7 @@ import {
   shouldAutoWipeVault,
 } from './storage.js';
 
-const APP_VERSION = 'v1.6.0';
+const APP_VERSION = 'v1.7.0';
 const PROTECTED_CATEGORY = 'Varie';
 
 // Stato applicativo (i dati decifrati e la DEK vivono SOLO qui in RAM e vengono azzerati al blocco)
@@ -62,6 +71,9 @@ const state = {
   editingEntryId: null,
   editorMultiAccount: false,
   editorDraftAccounts: [],
+  editorIcon: null,
+  editorIconManuallySet: false,
+  pendingCustomLogoCallback: null,
   searchQuery: '',
   activeFilter: 'DASHBOARD', // 'DASHBOARD' | 'ALL' | 'FAVORITES' | 'DUPLICATES' | <nome categoria>
 
@@ -168,6 +180,9 @@ function lockVault(reasonMessage = null) {
   state.editingEntryId = null;
   state.editorMultiAccount = false;
   state.editorDraftAccounts = [];
+  state.editorIcon = null;
+  state.editorIconManuallySet = false;
+  state.pendingCustomLogoCallback = null;
   state.searchQuery = '';
   state.activeFilter = 'DASHBOARD';
   state.hiddenAtMs = null;
@@ -921,10 +936,7 @@ function renderEntriesList() {
 
     const avatar = document.createElement('div');
     avatar.className = 'entry-avatar';
-    avatar.style.background = visual.bg;
-    avatar.style.color = visual.color;
-    avatar.style.borderColor = visual.border;
-    avatar.textContent = (entry.title[0] || '?').toUpperCase();
+    renderEntryAvatar(avatar, entry, visual);
 
     const body = document.createElement('div');
     body.className = 'entry-body';
@@ -1080,6 +1092,7 @@ function openDetailView(entryId, preferredAccountId = null) {
   $('detail-category').textContent = entry.category;
   $('detail-updated').textContent = `Aggiornata il ${formatDateTime(account.updatedAt)}`;
   $('detail-fav-btn').textContent = entry.favorite ? '★' : '☆';
+  renderEntryAvatar($('detail-avatar'), entry, getCategoryVisual(entry.category));
 
   // Barra multi-account (pillole switch rapido + aggiungi account)
   const accountsBar = $('detail-accounts-bar');
@@ -1232,6 +1245,255 @@ function populateCategorySelect(selectedCategory) {
   if (selectedCategory && state.vaultData.categories.includes(selectedCategory)) {
     select.value = selectedCategory;
   }
+}
+
+function renderEditorLogoPreview() {
+  const preview = $('editor-logo-preview');
+  const label = $('editor-logo-label');
+  const suggestBtn = $('btn-apply-suggested-logo');
+
+  const title = $('entry-title').value;
+  const url = $('entry-url').value;
+  const cat = $('entry-category').value;
+
+  renderEntryAvatar(preview, { title, icon: state.editorIcon }, getCategoryVisual(cat));
+
+  if (state.editorIcon?.type === 'preset') {
+    const brand = getBrandIconByKey(state.editorIcon.key);
+    label.textContent = brand ? `Logo: ${brand.name}` : 'Logo predefinito';
+    suggestBtn.classList.add('hidden');
+  } else if (state.editorIcon?.type === 'custom') {
+    label.textContent = 'Logo personalizzato (salvato nel vault)';
+    suggestBtn.classList.add('hidden');
+  } else {
+    label.textContent = 'Iniziale predefinita';
+    const suggestedKey = suggestBrandIconForTitle(title, url);
+    const suggestedBrand = suggestedKey ? getBrandIconByKey(suggestedKey) : null;
+    if (suggestedBrand) {
+      suggestBtn.textContent = `✨ Usa logo ${suggestedBrand.name}`;
+      suggestBtn.dataset.brandKey = suggestedBrand.key;
+      suggestBtn.classList.remove('hidden');
+    } else {
+      suggestBtn.classList.add('hidden');
+    }
+  }
+}
+
+function openLogoPickerModal() {
+  openModal({
+    title: 'Scegli logo del servizio',
+    buildBody: (body) => {
+      body.classList.add('modal-body-scroll');
+
+      const actionsRow = document.createElement('div');
+      actionsRow.className = 'logo-picker-actions';
+
+      const uploadBtn = document.createElement('button');
+      uploadBtn.type = 'button';
+      uploadBtn.className = 'btn btn-secondary btn-compact';
+      uploadBtn.textContent = '📷 Carica da Foto / File';
+
+      const resetBtn = document.createElement('button');
+      resetBtn.type = 'button';
+      resetBtn.className = 'btn btn-secondary btn-compact';
+      resetBtn.textContent = 'Usa iniziale';
+      resetBtn.addEventListener('click', () => {
+        state.editorIcon = null;
+        state.editorIconManuallySet = true;
+        renderEditorLogoPreview();
+        closeModal();
+      });
+
+      actionsRow.append(uploadBtn, resetBtn);
+      body.appendChild(actionsRow);
+
+      // Pannello anteprima foto personalizzata
+      const customPanel = document.createElement('div');
+      customPanel.id = 'modal-custom-logo-panel';
+      customPanel.className = 'custom-logo-preview-box hidden';
+
+      const customTitle = document.createElement('strong');
+      customTitle.className = 'small-text';
+      customTitle.textContent = 'Anteprima logo caricato (cifrato nel vault e nei backup):';
+
+      const samplesRow = document.createElement('div');
+      samplesRow.className = 'custom-logo-preview-samples';
+
+      const colLg = document.createElement('div');
+      colLg.className = 'preview-sample-col';
+      const boxLg = document.createElement('div');
+      boxLg.className = 'preview-sample-lg';
+      const txtLg = document.createElement('span');
+      txtLg.textContent = 'Scheda';
+      colLg.append(boxLg, txtLg);
+
+      const colSm = document.createElement('div');
+      colSm.className = 'preview-sample-col';
+      const boxSm = document.createElement('div');
+      boxSm.className = 'preview-sample-sm';
+      const txtSm = document.createElement('span');
+      txtSm.textContent = 'Lista';
+      colSm.append(boxSm, txtSm);
+
+      samplesRow.append(colLg, colSm);
+
+      const fitRow = document.createElement('div');
+      fitRow.className = 'input-row';
+      const btnContain = document.createElement('button');
+      btnContain.type = 'button';
+      btnContain.className = 'btn btn-primary btn-compact';
+      btnContain.textContent = 'Adatta intero';
+      const btnCover = document.createElement('button');
+      btnCover.type = 'button';
+      btnCover.className = 'btn btn-secondary btn-compact';
+      btnCover.textContent = 'Riempi';
+      fitRow.append(btnContain, btnCover);
+
+      const confirmRow = document.createElement('div');
+      confirmRow.className = 'input-row';
+      const btnConfirmCustom = document.createElement('button');
+      btnConfirmCustom.type = 'button';
+      btnConfirmCustom.className = 'btn btn-primary btn-compact';
+      btnConfirmCustom.textContent = 'Usa questo logo';
+      const btnCancelCustom = document.createElement('button');
+      btnCancelCustom.type = 'button';
+      btnCancelCustom.className = 'btn btn-secondary btn-compact';
+      btnCancelCustom.textContent = 'Annulla foto';
+      confirmRow.append(btnConfirmCustom, btnCancelCustom);
+
+      customPanel.append(customTitle, samplesRow, fitRow, confirmRow);
+      body.appendChild(customPanel);
+
+      let selectedFile = null;
+      let fitMode = 'contain';
+      let processedDataUrl = '';
+
+      const refreshCustomPreview = async () => {
+        if (!selectedFile) return;
+        btnContain.className =
+          fitMode === 'contain' ? 'btn btn-primary btn-compact' : 'btn btn-secondary btn-compact';
+        btnCover.className =
+          fitMode === 'cover' ? 'btn btn-primary btn-compact' : 'btn btn-secondary btn-compact';
+        try {
+          processedDataUrl = await processLogoImageFile(selectedFile, fitMode, 96);
+          const customObj = { type: 'custom', dataUrl: processedDataUrl };
+          renderEntryAvatar(boxLg, { icon: customObj });
+          renderEntryAvatar(boxSm, { icon: customObj });
+          customPanel.classList.remove('hidden');
+        } catch (err) {
+          showToast(err.message || 'Errore nel caricamento immagine');
+        }
+      };
+
+      btnContain.addEventListener('click', () => {
+        fitMode = 'contain';
+        refreshCustomPreview();
+      });
+
+      btnCover.addEventListener('click', () => {
+        fitMode = 'cover';
+        refreshCustomPreview();
+      });
+
+      btnConfirmCustom.addEventListener('click', () => {
+        if (!processedDataUrl) return;
+        state.editorIcon = { type: 'custom', dataUrl: processedDataUrl };
+        state.editorIconManuallySet = true;
+        renderEditorLogoPreview();
+        closeModal();
+        showToast('Logo personalizzato pronto — verrà salvato cifrato nel vault');
+      });
+
+      btnCancelCustom.addEventListener('click', () => {
+        selectedFile = null;
+        processedDataUrl = '';
+        customPanel.classList.add('hidden');
+      });
+
+      uploadBtn.addEventListener('click', () => {
+        state.pendingCustomLogoCallback = (file) => {
+          selectedFile = file;
+          fitMode = 'contain';
+          refreshCustomPreview();
+        };
+        const input = $('logo-file-input');
+        input.value = '';
+        input.click();
+      });
+
+      // Ricerca tra i loghi predefiniti
+      const searchInput = document.createElement('input');
+      searchInput.type = 'text';
+      searchInput.placeholder = 'Cerca tra i loghi (es. Gmail, Steam, Banca…)';
+      searchInput.autocorrect = 'off';
+      searchInput.autocapitalize = 'off';
+      searchInput.spellcheck = false;
+      body.appendChild(searchInput);
+
+      const grid = document.createElement('div');
+      grid.className = 'logo-picker-grid';
+      body.appendChild(grid);
+
+      const renderGrid = () => {
+        grid.replaceChildren();
+        const q = searchInput.value.trim().toLowerCase();
+        const items = BRAND_ICONS.filter((b) => {
+          if (!q) return true;
+          return (
+            b.name.toLowerCase().includes(q) ||
+            b.group.toLowerCase().includes(q) ||
+            b.keywords.some((kw) => kw.includes(q))
+          );
+        });
+
+        if (items.length === 0) {
+          const emptyP = document.createElement('p');
+          emptyP.className = 'muted small-text';
+          emptyP.style.gridColumn = '1 / -1';
+          emptyP.textContent = 'Nessun logo trovato. Puoi caricarne uno da Foto / File.';
+          grid.appendChild(emptyP);
+          return;
+        }
+
+        const activeKey =
+          state.editorIcon?.type === 'preset' ? state.editorIcon.key : null;
+
+        for (const brand of items) {
+          const itemBtn = document.createElement('button');
+          itemBtn.type = 'button';
+          itemBtn.className = 'logo-picker-item';
+          if (activeKey === brand.key) itemBtn.classList.add('active');
+
+          const badge = document.createElement('div');
+          badge.className = 'logo-picker-badge';
+          badge.style.background = brand.bg;
+          badge.style.color = brand.fg;
+          if (brand.bg === '#ffffff') {
+            badge.style.border = '1px solid var(--border)';
+          }
+          badge.appendChild(createBrandSvgElement(brand));
+
+          const nameEl = document.createElement('span');
+          nameEl.className = 'logo-picker-name';
+          nameEl.textContent = brand.name;
+
+          itemBtn.append(badge, nameEl);
+          itemBtn.addEventListener('click', () => {
+            state.editorIcon = { type: 'preset', key: brand.key };
+            state.editorIconManuallySet = true;
+            renderEditorLogoPreview();
+            closeModal();
+          });
+
+          grid.appendChild(itemBtn);
+        }
+      };
+
+      searchInput.addEventListener('input', renderGrid);
+      renderGrid();
+    },
+    actions: [{ label: 'Chiudi', className: 'btn btn-secondary', onClick: closeModal }],
+  });
 }
 
 function openQuickEmailPickerModal(accountDraft, onSelected) {
@@ -1717,6 +1979,8 @@ function openEditorView(entryId = null, options = {}) {
     populateCategorySelect(entry.category);
     $('entry-favorite').checked = entry.favorite;
     $('entry-url').value = entry.url;
+    state.editorIcon = entry.icon ? { ...entry.icon } : null;
+    state.editorIconManuallySet = Boolean(entry.icon);
 
     state.editorDraftAccounts = buildDraftAccountsFromEntry(entry);
     if (options.appendNewAccount) {
@@ -1744,11 +2008,14 @@ function openEditorView(entryId = null, options = {}) {
     populateCategorySelect(defaultCat);
     $('entry-favorite').checked = false;
     $('entry-url').value = '';
+    state.editorIcon = null;
+    state.editorIconManuallySet = false;
 
     state.editorMultiAccount = false;
     state.editorDraftAccounts = [createEmptyDraftAccount([])];
   }
 
+  renderEditorLogoPreview();
   renderEditorAccounts();
   showView('editor');
 
@@ -1821,6 +2088,7 @@ async function saveEditorEntry() {
       category: $('entry-category').value,
       favorite: $('entry-favorite').checked,
       url: $('entry-url').value.trim(),
+      icon: state.editorIcon,
       accounts: finalAccounts,
       updatedAt: now,
     });
@@ -1832,6 +2100,7 @@ async function saveEditorEntry() {
       category: $('entry-category').value,
       favorite: $('entry-favorite').checked,
       url: $('entry-url').value.trim(),
+      icon: state.editorIcon,
       accounts: finalAccounts,
       createdAt: now,
       updatedAt: now,
@@ -2262,8 +2531,11 @@ function openModal({ title, buildBody, actions }) {
 }
 
 function closeModal() {
+  state.pendingCustomLogoCallback = null;
   $('modal-backdrop').classList.add('hidden');
-  $('modal-body').replaceChildren();
+  const body = $('modal-body');
+  body.classList.remove('modal-body-scroll');
+  body.replaceChildren();
   $('modal-actions').replaceChildren();
 }
 
@@ -2631,6 +2903,27 @@ function bindEvents() {
   $('editor-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     await saveEditorEntry();
+  });
+
+  $('entry-title').addEventListener('input', renderEditorLogoPreview);
+  $('entry-url').addEventListener('input', renderEditorLogoPreview);
+  $('entry-category').addEventListener('change', renderEditorLogoPreview);
+  $('btn-choose-logo').addEventListener('click', openLogoPickerModal);
+
+  $('btn-apply-suggested-logo').addEventListener('click', () => {
+    const key = $('btn-apply-suggested-logo').dataset.brandKey;
+    if (!key) return;
+    state.editorIcon = { type: 'preset', key };
+    state.editorIconManuallySet = true;
+    renderEditorLogoPreview();
+    showToast('Logo applicato');
+  });
+
+  $('logo-file-input').addEventListener('change', (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (file && typeof state.pendingCustomLogoCallback === 'function') {
+      state.pendingCustomLogoCallback(file);
+    }
   });
 
   $('btn-quick-add-cat').addEventListener('click', () => {

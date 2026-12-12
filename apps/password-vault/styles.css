@@ -320,40 +320,38 @@ body {
   margin: 10px auto 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px;
-  padding: 3px;
-  border-radius: 12px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--border);
+  gap: 10px;
 }
 
 .dual-tab {
-  min-height: 36px;
-  border: none;
-  border-radius: 9px;
-  background: transparent;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
   color: var(--text);
   font-family: inherit;
-  font-size: 0.9rem;
+  font-size: 0.92rem;
   font-weight: 600;
+  line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 0;
+  box-shadow: var(--shadow);
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.dual-tab:active {
+  transform: scale(0.97);
 }
 
 .dual-tab.active {
   background: var(--accent);
+  border-color: var(--accent);
   color: #ffffff;
-  box-shadow: 0 2px 6px rgba(0, 122, 255, 0.28);
-}
-
-.dual-tab-count {
-  font-size: 0.78rem;
-  font-weight: 700;
-  opacity: 0.8;
+  box-shadow: 0 3px 10px rgba(0, 122, 255, 0.3);
 }
 
 /* Dashboard quadrati categorie */
@@ -706,6 +704,24 @@ body {
   font-weight: 700;
   font-size: 1.05rem;
   color: var(--accent);
+  overflow: hidden;
+}
+
+.avatar-custom-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  border-radius: inherit;
+}
+
+.entry-avatar svg,
+.detail-avatar svg,
+.service-logo-preview svg,
+.logo-picker-badge svg {
+  width: 72%;
+  height: 72%;
+  display: block;
 }
 
 .entry-body {
@@ -881,6 +897,63 @@ body {
 /* Dettaglio voce */
 .detail-hero {
   padding: 4px 2px 0;
+}
+
+.detail-hero-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.detail-hero-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.detail-avatar {
+  flex: 0 0 48px;
+  height: 48px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 1.25rem;
+  overflow: hidden;
+}
+
+.service-logo-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+
+.service-logo-preview {
+  flex: 0 0 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 1.1rem;
+  overflow: hidden;
+}
+
+.service-logo-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
 }
 
 .detail-title-row {
@@ -1282,11 +1355,119 @@ textarea:focus {
 .modal-card {
   width: 100%;
   max-width: 420px;
+  max-height: 86dvh;
+  display: flex;
+  flex-direction: column;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 18px;
   padding: 20px;
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.35);
+}
+
+.modal-body-scroll {
+  overflow-y: auto;
+  max-height: 62dvh;
+  padding-right: 2px;
+}
+
+.logo-picker-actions {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+
+.logo-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.logo-picker-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 4px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.logo-picker-item.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.logo-picker-badge {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.logo-picker-name {
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-align: center;
+  line-height: 1.15;
+  word-break: break-word;
+}
+
+.custom-logo-preview-box {
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--accent);
+  background: var(--surface-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.custom-logo-preview-samples {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+}
+
+.preview-sample-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.preview-sample-lg {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.preview-sample-sm {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .modal-card h3 {
