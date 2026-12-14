@@ -34,6 +34,7 @@ import {
   createBrandSvgElement,
   renderEntryAvatar,
   processLogoImageFile,
+  trimTransparentBoundsDataUrl,
 } from './brand-icons.js';
 
 import {
@@ -56,7 +57,7 @@ import {
   shouldAutoWipeVault,
 } from './storage.js';
 
-const APP_VERSION = 'v1.10.1';
+const APP_VERSION = 'v1.11.0';
 const PROTECTED_CATEGORY = 'Varie';
 const PREDEFINED_CATEGORY_SET = new Set(DEFAULT_CATEGORIES);
 
@@ -121,12 +122,15 @@ const state = {
   selectedAccountId: null,
   editingEntryId: null,
   editorMultiAccount: false,
+  editorCommonFields: [],
   editorDraftAccounts: [],
+  editorInitialSnapshot: '',
   editorIcon: null,
   editorIconManuallySet: false,
   pendingCustomLogoCallback: null,
   searchQuery: '',
-  activeFilter: 'DASHBOARD', // 'DASHBOARD' | 'ALL' | 'FAVORITES' | 'DUPLICATES' | <nome categoria>
+  activeFilter: 'DASHBOARD', // 'DASHBOARD' | 'ALL' | 'FAVORITES' | 'DUPLICATES' | 'EMAIL' | <nome categoria>
+  activeEmailFilter: null,
 
   hiddenAtMs: null,
   inactivityTimerId: null,
@@ -430,12 +434,15 @@ function lockVault(reasonMessage = null) {
   state.selectedAccountId = null;
   state.editingEntryId = null;
   state.editorMultiAccount = false;
+  state.editorCommonFields = [];
   state.editorDraftAccounts = [];
+  state.editorInitialSnapshot = '';
   state.editorIcon = null;
   state.editorIconManuallySet = false;
   state.pendingCustomLogoCallback = null;
   state.searchQuery = '';
   state.activeFilter = 'DASHBOARD';
+  state.activeEmailFilter = null;
   state.hiddenAtMs = null;
 
   clearTimeout(state.inactivityTimerId);
@@ -1241,10 +1248,16 @@ function renderDualTabs() {
 
   const allActive = state.activeFilter === 'ALL';
   const favActive = state.activeFilter === 'FAVORITES';
+  const emailActive = state.activeFilter === 'EMAIL' && Boolean(state.activeEmailFilter);
   $('tab-all').classList.toggle('active', allActive);
   $('tab-all').setAttribute('aria-selected', allActive ? 'true' : 'false');
   $('tab-favorites').classList.toggle('active', favActive);
   $('tab-favorites').setAttribute('aria-selected', favActive ? 'true' : 'false');
+  const emailFilterBtn = $('btn-filter-email');
+  if (emailFilterBtn) {
+    emailFilterBtn.classList.toggle('active', emailActive);
+    emailFilterBtn.setAttribute('aria-pressed', emailActive ? 'true' : 'false');
+  }
 }
 
 function renderCategoriesGrid(animateStagger = false) {
@@ -1280,6 +1293,7 @@ function renderCategoriesGrid(animateStagger = false) {
 
     tile.addEventListener('click', () => {
       state.activeFilter = cat;
+      state.activeEmailFilter = null;
       renderMainView();
     });
 
@@ -1347,7 +1361,143 @@ function entryMatchesSearch(entry, query) {
     entry.url.toLowerCase().includes(q);
   if (inBase) return true;
 
+  if (
+    Array.isArray(entry.commonFields) &&
+    entry.commonFields.some(
+      (f) => f.label.toLowerCase().includes(q) || (!f.secret && f.value.toLowerCase().includes(q))
+    )
+  ) {
+    return true;
+  }
+
   return entry.accounts.some((acc) => accountMatchesSearch(acc, q));
+}
+
+function collectUsedEmails(entries) {
+  const byEmail = new Map();
+  for (const entry of entries || []) {
+    for (const acc of entry.accounts || []) {
+      const clean = String(acc.email || '').trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      let bucket = byEmail.get(key);
+      if (!bucket) {
+        bucket = { email: clean, serviceIds: new Set(), accountCount: 0 };
+        byEmail.set(key, bucket);
+      }
+      bucket.serviceIds.add(entry.id);
+      bucket.accountCount += 1;
+    }
+  }
+  return Array.from(byEmail.values()).sort((a, b) => {
+    const diff = b.serviceIds.size - a.serviceIds.size;
+    if (diff !== 0) return diff;
+    return a.email.localeCompare(b.email, 'it', { sensitivity: 'base' });
+  });
+}
+
+function openEmailFilterModal() {
+  const items = collectUsedEmails(state.vaultData?.entries || []);
+
+  openModal({
+    title: 'Filtra per email usata',
+    buildBody: (body) => {
+      body.classList.add('modal-body-scroll');
+
+      if (items.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'item-subtitle';
+        empty.textContent = 'Non hai ancora salvato nessun account con un indirizzo email.';
+        body.appendChild(empty);
+        return;
+      }
+
+      const desc = document.createElement('p');
+      desc.className = 'item-subtitle';
+      desc.textContent = 'Seleziona un indirizzo per vedere tutti i servizi e gli account collegati';
+      body.appendChild(desc);
+
+      let searchInput = null;
+      if (items.length > 6) {
+        searchInput = document.createElement('input');
+        searchInput.type = 'search';
+        searchInput.placeholder = 'Cerca indirizzo email…';
+        searchInput.autocorrect = 'off';
+        searchInput.autocapitalize = 'off';
+        searchInput.spellcheck = false;
+        body.appendChild(searchInput);
+      }
+
+      const list = document.createElement('div');
+      list.className = 'quick-email-picker-list';
+      body.appendChild(list);
+
+      const activeLower = (state.activeEmailFilter || '').toLowerCase();
+
+      const renderList = () => {
+        list.replaceChildren();
+        const q = searchInput ? searchInput.value.trim().toLowerCase() : '';
+        const visible = q ? items.filter((item) => item.email.toLowerCase().includes(q)) : items;
+
+        if (visible.length === 0) {
+          const none = document.createElement('p');
+          none.className = 'item-subtitle';
+          none.textContent = `Nessuna email corrisponde a "${searchInput.value.trim()}".`;
+          list.appendChild(none);
+          return;
+        }
+
+        for (const item of visible) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'email-filter-option';
+          if (state.activeFilter === 'EMAIL' && item.email.toLowerCase() === activeLower) {
+            btn.classList.add('active');
+          }
+
+          const addr = document.createElement('span');
+          addr.className = 'email-filter-addr';
+          addr.textContent = item.email;
+
+          const count = document.createElement('span');
+          count.className = 'email-filter-count';
+          const sCount = item.serviceIds.size;
+          count.textContent = `${sCount} ${sCount === 1 ? 'servizio' : 'servizi'}`;
+
+          btn.append(addr, count);
+          btn.addEventListener('click', () => {
+            state.activeFilter = 'EMAIL';
+            state.activeEmailFilter = item.email;
+            closeModal();
+            renderMainView();
+          });
+          list.appendChild(btn);
+        }
+      };
+
+      if (searchInput) {
+        searchInput.addEventListener('input', renderList);
+      }
+      renderList();
+    },
+    actions: [
+      ...(state.activeFilter === 'EMAIL' && state.activeEmailFilter
+        ? [
+            {
+              label: 'Rimuovi filtro',
+              className: 'btn btn-danger-outline',
+              onClick: () => {
+                state.activeEmailFilter = null;
+                state.activeFilter = 'DASHBOARD';
+                closeModal();
+                renderMainView({ animateStagger: true });
+              },
+            },
+          ]
+        : []),
+      { label: 'Chiudi', className: 'btn btn-secondary', onClick: closeModal },
+    ],
+  });
 }
 
 function renderEntriesList() {
@@ -1359,6 +1509,10 @@ function renderEntriesList() {
 
   const duplicatesMap = getDuplicateMap();
   const query = state.searchQuery.trim();
+  const emailFilterLower =
+    state.activeFilter === 'EMAIL' && state.activeEmailFilter
+      ? state.activeEmailFilter.trim().toLowerCase()
+      : '';
 
   if (state.activeFilter === 'DASHBOARD' && query) {
     titleBarEl.textContent = 'Risultati ricerca';
@@ -1368,13 +1522,21 @@ function renderEntriesList() {
     titleBarEl.textContent = 'Preferiti';
   } else if (state.activeFilter === 'DUPLICATES') {
     titleBarEl.textContent = 'Password duplicate';
+  } else if (state.activeFilter === 'EMAIL' && state.activeEmailFilter) {
+    titleBarEl.textContent = `✉ ${state.activeEmailFilter}`;
   } else {
     titleBarEl.textContent = state.activeFilter;
   }
 
   let filtered = state.vaultData.entries.filter((entry) => {
     if (state.activeFilter === 'FAVORITES' && !entry.favorite) return false;
-    if (state.activeFilter === 'DUPLICATES') {
+    if (state.activeFilter === 'EMAIL') {
+      if (!emailFilterLower) return false;
+      const hasEmail = entry.accounts.some(
+        (a) => String(a.email || '').trim().toLowerCase() === emailFilterLower
+      );
+      if (!hasEmail) return false;
+    } else if (state.activeFilter === 'DUPLICATES') {
       if (!entry.accounts.some((a) => a.password && duplicatesMap.has(a.password))) return false;
     } else if (
       state.activeFilter !== 'ALL' &&
@@ -1414,6 +1576,7 @@ function renderEntriesList() {
     state.activeFilter !== 'ALL' &&
     state.activeFilter !== 'FAVORITES' &&
     state.activeFilter !== 'DUPLICATES' &&
+    state.activeFilter !== 'EMAIL' &&
     state.activeFilter !== 'DASHBOARD';
 
   for (const entry of filtered) {
@@ -1426,7 +1589,12 @@ function renderEntriesList() {
     card.className = 'entry-card';
     card.addEventListener('click', () => {
       let preferredAccId = null;
-      if (qLower) {
+      if (emailFilterLower) {
+        const matchedEmail = entry.accounts.find(
+          (acc) => String(acc.email || '').trim().toLowerCase() === emailFilterLower
+        );
+        if (matchedEmail) preferredAccId = matchedEmail.id;
+      } else if (qLower) {
         const matched = entry.accounts.find((acc) => accountMatchesSearch(acc, qLower));
         if (matched) preferredAccId = matched.id;
       }
@@ -1635,6 +1803,26 @@ function openDetailView(entryId, preferredAccountId = null) {
     }
   } else {
     dupBox.classList.add('hidden');
+  }
+
+  const commonCard = $('detail-common-card');
+  const commonList = $('detail-common-fields');
+  commonList.replaceChildren();
+  const commonFields = Array.isArray(entry.commonFields) ? entry.commonFields : [];
+  if (commonFields.length > 0) {
+    for (const cf of commonFields) {
+      commonList.appendChild(
+        createDetailRow({
+          label: cf.label || 'Campo comune',
+          value: cf.value,
+          secret: cf.secret,
+          copyable: Boolean(cf.value),
+        })
+      );
+    }
+    commonCard.classList.remove('hidden');
+  } else {
+    commonCard.classList.add('hidden');
   }
 
   const fieldsContainer = $('detail-fields');
@@ -2101,6 +2289,9 @@ function renderEditorLogoPreview() {
   const suggestBtn = $('btn-apply-suggested-logo');
   const chooseBtn = $('btn-choose-logo');
   const removeBtn = $('btn-remove-logo');
+  const fitBar = $('editor-logo-fit-bar');
+  const btnFitContain = $('btn-logo-fit-contain');
+  const btnFitCover = $('btn-logo-fit-cover');
 
   const title = $('entry-title').value;
   const url = $('entry-url').value;
@@ -2114,15 +2305,23 @@ function renderEditorLogoPreview() {
     suggestBtn.classList.add('hidden');
     chooseBtn.textContent = 'Cambia logo';
     removeBtn.classList.remove('hidden');
+    fitBar.classList.add('hidden');
   } else if (state.editorIcon?.type === 'custom') {
     label.textContent = 'Logo personalizzato (salvato nel vault)';
     suggestBtn.classList.add('hidden');
     chooseBtn.textContent = 'Cambia logo';
     removeBtn.classList.remove('hidden');
+    fitBar.classList.remove('hidden');
+    const isCover = state.editorIcon.fit === 'cover';
+    btnFitContain.classList.toggle('active', !isCover);
+    btnFitContain.setAttribute('aria-pressed', !isCover ? 'true' : 'false');
+    btnFitCover.classList.toggle('active', isCover);
+    btnFitCover.setAttribute('aria-pressed', isCover ? 'true' : 'false');
   } else {
     label.textContent = 'Iniziale predefinita';
     chooseBtn.textContent = 'Scegli logo';
     removeBtn.classList.add('hidden');
+    fitBar.classList.add('hidden');
     const suggestedKey = suggestBrandIconForTitle(title, url);
     const suggestedBrand = suggestedKey ? getBrandIconByKey(suggestedKey) : null;
     if (suggestedBrand) {
@@ -2133,6 +2332,17 @@ function renderEditorLogoPreview() {
       suggestBtn.classList.add('hidden');
     }
   }
+}
+
+async function setEditorCustomLogoFit(nextFit) {
+  if (state.editorIcon?.type !== 'custom') return;
+  let dataUrl = state.editorIcon.dataUrl;
+  // Se proviene da un vecchio salvataggio senza `fit`, rimuoviamo eventuali bande trasparenti per Riempi
+  if (nextFit === 'cover' && !state.editorIcon.fit) {
+    dataUrl = await trimTransparentBoundsDataUrl(dataUrl);
+  }
+  state.editorIcon = { type: 'custom', dataUrl, fit: nextFit };
+  renderEditorLogoPreview();
 }
 
 function openLogoPickerModal() {
@@ -2233,18 +2443,23 @@ function openLogoPickerModal() {
       let fitMode = 'contain';
       let processedDataUrl = '';
 
-      const refreshCustomPreview = async () => {
-        if (!selectedFile) return;
+      const updateCustomPreviewFit = () => {
+        if (!processedDataUrl) return;
         btnContain.className =
           fitMode === 'contain' ? 'btn btn-primary btn-compact' : 'btn btn-secondary btn-compact';
         btnCover.className =
           fitMode === 'cover' ? 'btn btn-primary btn-compact' : 'btn btn-secondary btn-compact';
+        const customObj = { type: 'custom', dataUrl: processedDataUrl, fit: fitMode };
+        renderEntryAvatar(boxLg, { icon: customObj });
+        renderEntryAvatar(boxSm, { icon: customObj });
+        customPanel.classList.remove('hidden');
+      };
+
+      const loadSelectedCustomFile = async () => {
+        if (!selectedFile) return;
         try {
-          processedDataUrl = await processLogoImageFile(selectedFile, fitMode, 96);
-          const customObj = { type: 'custom', dataUrl: processedDataUrl };
-          renderEntryAvatar(boxLg, { icon: customObj });
-          renderEntryAvatar(boxSm, { icon: customObj });
-          customPanel.classList.remove('hidden');
+          processedDataUrl = await processLogoImageFile(selectedFile, 128);
+          updateCustomPreviewFit();
         } catch (err) {
           showToast(err.message || 'Errore nel caricamento immagine');
         }
@@ -2252,17 +2467,17 @@ function openLogoPickerModal() {
 
       btnContain.addEventListener('click', () => {
         fitMode = 'contain';
-        refreshCustomPreview();
+        updateCustomPreviewFit();
       });
 
       btnCover.addEventListener('click', () => {
         fitMode = 'cover';
-        refreshCustomPreview();
+        updateCustomPreviewFit();
       });
 
       btnConfirmCustom.addEventListener('click', () => {
         if (!processedDataUrl) return;
-        state.editorIcon = { type: 'custom', dataUrl: processedDataUrl };
+        state.editorIcon = { type: 'custom', dataUrl: processedDataUrl, fit: fitMode };
         state.editorIconManuallySet = true;
         renderEditorLogoPreview();
         closeModal();
@@ -2279,7 +2494,7 @@ function openLogoPickerModal() {
         state.pendingCustomLogoCallback = (file) => {
           selectedFile = file;
           fitMode = 'contain';
-          refreshCustomPreview();
+          loadSelectedCustomFile();
         };
         const input = $('logo-file-input');
         input.value = '';
@@ -2835,6 +3050,143 @@ function buildDraftAccountsFromEntry(entry) {
   }));
 }
 
+function renderEditorCommonFields(focusFieldId = null) {
+  const section = $('editor-common-fields-section');
+  const list = $('editor-common-fields-list');
+  list.replaceChildren();
+
+  const shouldShow = state.editorMultiAccount || state.editorCommonFields.length > 0;
+  section.classList.toggle('hidden', !shouldShow);
+  if (!shouldShow) return;
+
+  let focusEl = null;
+
+  state.editorCommonFields.forEach((cf, cfIdx) => {
+    const cfCard = document.createElement('div');
+    cfCard.className = 'custom-field-card';
+
+    const topRow = document.createElement('div');
+    topRow.className = 'custom-field-top';
+
+    const cfLabelInput = document.createElement('input');
+    cfLabelInput.type = 'text';
+    cfLabelInput.placeholder = 'Nome campo comune (es. Codice cliente)';
+    cfLabelInput.value = cf.label || '';
+    cfLabelInput.addEventListener('input', () => {
+      cf.label = cfLabelInput.value;
+    });
+
+    if (focusFieldId && cf.id === focusFieldId) {
+      focusEl = cfLabelInput;
+    }
+
+    const cfRemoveBtn = document.createElement('button');
+    cfRemoveBtn.type = 'button';
+    cfRemoveBtn.className = 'btn-icon';
+    cfRemoveBtn.textContent = '✕';
+    cfRemoveBtn.setAttribute('aria-label', 'Rimuovi campo comune');
+    cfRemoveBtn.addEventListener('click', () => {
+      state.editorCommonFields.splice(cfIdx, 1);
+      renderEditorCommonFields();
+    });
+
+    topRow.append(cfLabelInput, cfRemoveBtn);
+
+    const cfValueInput = document.createElement('input');
+    cfValueInput.type = 'text';
+    cfValueInput.className = 'cf-value';
+    cfValueInput.placeholder = 'Valore condiviso';
+    cfValueInput.autocorrect = 'off';
+    cfValueInput.autocapitalize = 'off';
+    cfValueInput.spellcheck = false;
+    cfValueInput.value = cf.value || '';
+    cfValueInput.addEventListener('input', () => {
+      cf.value = cfValueInput.value;
+    });
+
+    const secretLabel = document.createElement('label');
+    secretLabel.className = 'checkbox-row toggle-row-clean';
+    const secretCheckbox = document.createElement('input');
+    secretCheckbox.type = 'checkbox';
+    secretCheckbox.checked = Boolean(cf.secret);
+    secretCheckbox.addEventListener('change', () => {
+      cf.secret = secretCheckbox.checked;
+    });
+
+    const secretWrap = document.createElement('span');
+    secretWrap.className = 'toggle-text';
+    const secretStrong = document.createElement('strong');
+    secretStrong.textContent = 'Campo segreto';
+    const secretSub = document.createElement('small');
+    secretSub.className = 'item-subtitle';
+    secretSub.textContent = 'Oscura il valore con puntini nella scheda dettaglio';
+    secretWrap.append(secretStrong, secretSub);
+    secretLabel.append(secretWrap, secretCheckbox);
+
+    cfCard.append(topRow, cfValueInput, secretLabel);
+    list.appendChild(cfCard);
+  });
+
+  if (focusEl) {
+    focusEl.focus();
+  }
+}
+
+function getEditorStateSnapshot() {
+  return JSON.stringify({
+    title: $('entry-title').value,
+    category: $('entry-category').value,
+    url: $('entry-url').value,
+    favorite: $('entry-favorite').checked,
+    icon: state.editorIcon,
+    multiAccount: state.editorMultiAccount,
+    commonFields: state.editorCommonFields,
+    accounts: state.editorDraftAccounts,
+  });
+}
+
+function isEditorDirty() {
+  if (!state.editorInitialSnapshot) return false;
+  return getEditorStateSnapshot() !== state.editorInitialSnapshot;
+}
+
+function exitEditorToPreviousView() {
+  if (state.editingEntryId) {
+    openDetailView(state.editingEntryId, state.selectedAccountId);
+  } else {
+    renderMainView();
+    showView('main');
+  }
+}
+
+function requestEditorCancel() {
+  if (!isEditorDirty()) {
+    exitEditorToPreviousView();
+    return;
+  }
+
+  openModal({
+    title: 'Modifiche non salvate',
+    buildBody: (body) => {
+      const p = document.createElement('p');
+      p.className = 'item-subtitle';
+      p.textContent = 'Hai delle modifiche non ancora salvate in questa voce. Vuoi uscire senza salvare?';
+      body.appendChild(p);
+    },
+    actions: [
+      { label: 'Continua a modificare', className: 'btn btn-secondary', onClick: closeModal },
+      {
+        label: 'Scarta modifiche',
+        className: 'btn btn-danger',
+        onClick: () => {
+          closeModal();
+          exitEditorToPreviousView();
+        },
+      },
+    ],
+  });
+}
+
 function openEditorView(entryId = null, options = {}) {
   state.editingEntryId = entryId;
   $('editor-error').classList.add('hidden');
@@ -2851,6 +3203,12 @@ function openEditorView(entryId = null, options = {}) {
     $('entry-url').value = entry.url;
     state.editorIcon = entry.icon ? { ...entry.icon } : null;
     state.editorIconManuallySet = Boolean(entry.icon);
+    state.editorCommonFields = (entry.commonFields || []).map((cf) => ({
+      id: cf.id || generateId(),
+      label: cf.label || '',
+      value: cf.value || '',
+      secret: Boolean(cf.secret),
+    }));
 
     state.editorDraftAccounts = buildDraftAccountsFromEntry(entry);
     if (options.appendNewAccount) {
@@ -2870,6 +3228,7 @@ function openEditorView(entryId = null, options = {}) {
       state.activeFilter !== 'ALL' &&
       state.activeFilter !== 'FAVORITES' &&
       state.activeFilter !== 'DUPLICATES' &&
+      state.activeFilter !== 'EMAIL' &&
       state.vaultData.categories.includes(state.activeFilter)
         ? state.activeFilter
         : state.vaultData.categories.includes('Importanti')
@@ -2880,13 +3239,16 @@ function openEditorView(entryId = null, options = {}) {
     $('entry-url').value = '';
     state.editorIcon = null;
     state.editorIconManuallySet = false;
+    state.editorCommonFields = [];
 
     state.editorMultiAccount = false;
     state.editorDraftAccounts = [createEmptyDraftAccount([])];
   }
 
   renderEditorLogoPreview();
+  renderEditorCommonFields();
   renderEditorAccounts();
+  state.editorInitialSnapshot = getEditorStateSnapshot();
   showView('editor');
 
   if (options.appendNewAccount) {
@@ -2947,6 +3309,15 @@ async function saveEditorEntry() {
   );
   const finalAccounts = nonEmpty.length > 0 ? nonEmpty : [normalizedDrafts[0]];
 
+  const cleanCommonFields = state.editorCommonFields
+    .filter((f) => String(f.label || '').trim() || String(f.value || ''))
+    .map((f) => ({
+      id: f.id || generateId(),
+      label: String(f.label || '').trim() || 'Campo comune',
+      value: String(f.value || ''),
+      secret: Boolean(f.secret),
+    }));
+
   let targetEntryId;
   if (isEditing) {
     const idx = state.vaultData.entries.findIndex((e) => e.id === state.editingEntryId);
@@ -2959,6 +3330,7 @@ async function saveEditorEntry() {
       favorite: $('entry-favorite').checked,
       url: $('entry-url').value.trim(),
       icon: state.editorIcon,
+      commonFields: cleanCommonFields,
       accounts: finalAccounts,
       updatedAt: now,
     });
@@ -2971,6 +3343,7 @@ async function saveEditorEntry() {
       favorite: $('entry-favorite').checked,
       url: $('entry-url').value.trim(),
       icon: state.editorIcon,
+      commonFields: cleanCommonFields,
       accounts: finalAccounts,
       createdAt: now,
       updatedAt: now,
@@ -3643,6 +4016,156 @@ function setupModalTouchBehavior() {
   card.addEventListener('touchcancel', finishDrag, { passive: true });
 }
 
+function setupEdgeSwipeBack() {
+  const indicator = $('edge-back-indicator');
+  let active = false;
+  let swiping = false;
+  let startX = 0;
+  let startY = 0;
+  let swipeOriginX = 0;
+  let swipeStartTime = 0;
+  let lastDragDx = 0;
+  let activeViewEl = null;
+
+  const canSwipeBackCurrentView = () => {
+    if (state.isModalOpen) return false;
+    const shield = $('privacy-shield');
+    if (shield && !shield.classList.contains('hidden')) return false;
+
+    if (
+      state.currentView === 'detail' ||
+      state.currentView === 'settings' ||
+      state.currentView === 'editor'
+    ) {
+      return true;
+    }
+    if (state.currentView === 'main') {
+      const listSec = $('home-list-section');
+      return Boolean(listSec && !listSec.classList.contains('hidden'));
+    }
+    return false;
+  };
+
+  const resetVisuals = () => {
+    if (indicator) {
+      indicator.style.transition = 'transform 180ms ease, opacity 180ms ease';
+      indicator.style.opacity = '0';
+      indicator.style.transform = 'translate(-54px, -50%) scale(0.8)';
+      indicator.classList.remove('is-ready');
+    }
+    if (activeViewEl) {
+      const el = activeViewEl;
+      el.style.transition = 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)';
+      el.style.transform = '';
+      setTimeout(() => {
+        el.style.transition = '';
+      }, 190);
+    }
+  };
+
+  document.addEventListener(
+    'touchstart',
+    (e) => {
+      if (e.touches.length !== 1 || !canSwipeBackCurrentView()) {
+        active = false;
+        return;
+      }
+      const touch = e.touches[0];
+      if (touch.clientX > 28) {
+        active = false;
+        return;
+      }
+      active = true;
+      swiping = false;
+      startX = touch.clientX;
+      startY = touch.clientY;
+      swipeOriginX = touch.clientX;
+      swipeStartTime = 0;
+      lastDragDx = 0;
+      activeViewEl = views[state.currentView] || null;
+    },
+    { passive: true }
+  );
+
+  document.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!active || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const dx = touch.clientX - startX;
+      const dy = touch.clientY - startY;
+
+      if (!swiping) {
+        if (dx < -4 || (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 10)) {
+          active = false;
+          return;
+        }
+        if (dx > 12 && dx > Math.abs(dy) * 1.4) {
+          swiping = true;
+          swipeOriginX = touch.clientX;
+          swipeStartTime = Date.now();
+        } else {
+          return;
+        }
+      }
+
+      e.preventDefault();
+      lastDragDx = Math.max(0, touch.clientX - swipeOriginX);
+      const progress = Math.min(1, lastDragDx / 75);
+
+      if (activeViewEl && state.settings?.uiAnimations !== false) {
+        activeViewEl.style.transition = 'none';
+        activeViewEl.style.transform = `translateX(${Math.min(lastDragDx * 0.22, 38)}px)`;
+      }
+
+      if (indicator) {
+        const tx = -54 + progress * 56;
+        indicator.style.transition = 'none';
+        indicator.style.opacity = String(Math.min(1, progress * 1.1));
+        indicator.style.transform = `translate(${tx}px, -50%) scale(${0.8 + progress * 0.2})`;
+        indicator.classList.toggle('is-ready', lastDragDx >= 75);
+      }
+    },
+    { passive: false }
+  );
+
+  const finishSwipe = () => {
+    if (!active) return;
+    active = false;
+    if (!swiping) {
+      activeViewEl = null;
+      return;
+    }
+    swiping = false;
+
+    const elapsed = Math.max(1, Date.now() - swipeStartTime);
+    const velocity = lastDragDx / elapsed;
+    const triggered = lastDragDx >= 75 || (velocity > 0.45 && lastDragDx > 42);
+
+    resetVisuals();
+    activeViewEl = null;
+
+    if (!triggered) return;
+
+    if (state.currentView === 'detail' || state.currentView === 'settings') {
+      renderMainView();
+      showView('main');
+    } else if (state.currentView === 'editor') {
+      requestEditorCancel();
+    } else if (state.currentView === 'main') {
+      state.activeFilter = 'DASHBOARD';
+      state.activeEmailFilter = null;
+      state.searchQuery = '';
+      $('search-input').value = '';
+      $('search-clear').classList.add('hidden');
+      renderMainView({ animateStagger: true });
+    }
+  };
+
+  document.addEventListener('touchend', finishSwipe, { passive: true });
+  document.addEventListener('touchcancel', finishSwipe, { passive: true });
+}
+
 /* =========================================================
  * Collegamento eventi DOM
  * ========================================================= */
@@ -3815,18 +4338,21 @@ function bindEvents() {
   // Barra 50% / 50% (Tutte / Preferiti) + navigazione Dashboard
   $('tab-all').addEventListener('click', () => {
     const returningHome = state.activeFilter === 'ALL';
+    state.activeEmailFilter = null;
     state.activeFilter = returningHome ? 'DASHBOARD' : 'ALL';
     renderMainView({ animateStagger: returningHome });
   });
 
   $('tab-favorites').addEventListener('click', () => {
     const returningHome = state.activeFilter === 'FAVORITES';
+    state.activeEmailFilter = null;
     state.activeFilter = returningHome ? 'DASHBOARD' : 'FAVORITES';
     renderMainView({ animateStagger: returningHome });
   });
 
   $('btn-back-dashboard').addEventListener('click', () => {
     state.activeFilter = 'DASHBOARD';
+    state.activeEmailFilter = null;
     state.searchQuery = '';
     $('search-input').value = '';
     $('search-clear').classList.add('hidden');
@@ -3834,9 +4360,12 @@ function bindEvents() {
   });
 
   $('dashboard-duplicates-pill').addEventListener('click', () => {
+    state.activeEmailFilter = null;
     state.activeFilter = 'DUPLICATES';
     renderMainView();
   });
+
+  $('btn-filter-email').addEventListener('click', openEmailFilterModal);
 
   $('btn-dashboard-add-cat').addEventListener('click', () => {
     openCategoryEditorModal({
@@ -3975,14 +4504,7 @@ function bindEvents() {
   });
 
   // Vista Editor
-  $('editor-cancel').addEventListener('click', () => {
-    if (state.editingEntryId) {
-      openDetailView(state.editingEntryId, state.selectedAccountId);
-    } else {
-      renderMainView();
-      showView('main');
-    }
-  });
+  $('editor-cancel').addEventListener('click', requestEditorCancel);
 
   $('btn-toggle-multi-account').addEventListener('click', () => {
     if (state.editorMultiAccount) return;
@@ -3992,12 +4514,27 @@ function bindEvents() {
         createEmptyDraftAccount(state.editorDraftAccounts[0]?.customFields || [])
       );
     }
+    renderEditorCommonFields();
     renderEditorAccounts();
     const cards = $('editor-accounts-container').querySelectorAll('.account-editor-card');
     if (cards[1]) {
       cards[1].scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
   });
+
+  $('btn-add-common-field').addEventListener('click', () => {
+    const newId = generateId();
+    state.editorCommonFields.push({
+      id: newId,
+      label: '',
+      value: '',
+      secret: false,
+    });
+    renderEditorCommonFields(newId);
+  });
+
+  $('btn-logo-fit-contain').addEventListener('click', () => setEditorCustomLogoFit('contain'));
+  $('btn-logo-fit-cover').addEventListener('click', () => setEditorCustomLogoFit('cover'));
 
   $('btn-add-another-account').addEventListener('click', () => {
     state.editorDraftAccounts.push(
@@ -4306,8 +4843,9 @@ function bindEvents() {
     });
   });
 
-  // Chiusura modale cliccando sullo sfondo + blocco scroll & swipe-down
+  // Chiusura modale cliccando sullo sfondo + blocco scroll & swipe-down + edge swipe-back
   setupModalTouchBehavior();
+  setupEdgeSwipeBack();
   $('modal-backdrop').addEventListener('click', (e) => {
     if (e.target === $('modal-backdrop')) {
       closeModal();

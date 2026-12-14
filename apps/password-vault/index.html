@@ -115,7 +115,7 @@
         Importa da backup (.vault.json)
       </button>
 
-      <p class="version-footnote">PW Vault <span class="app-version">v1.10.1</span> · 100% locale e offline</p>
+      <p class="version-footnote">PW Vault <span class="app-version">v1.11.0</span> · 100% locale e offline</p>
     </div>
   </section>
 
@@ -159,7 +159,7 @@
         </button>
       </form>
 
-      <p class="version-footnote">PW Vault <span class="app-version">v1.10.1</span> · Cifratura AES-256-GCM</p>
+      <p class="version-footnote">PW Vault <span class="app-version">v1.11.0</span> · Cifratura AES-256-GCM</p>
     </div>
   </section>
 
@@ -169,7 +169,7 @@
       <div class="header-top">
         <div class="brand-group">
           <h1 class="brand-title">PW Vault</h1>
-          <span class="version-pill app-version">v1.10.1</span>
+          <span class="version-pill app-version">v1.11.0</span>
         </div>
 
         <div class="header-actions">
@@ -186,19 +186,24 @@
         </div>
       </div>
 
-      <!-- Barra Trova sempre accessibile -->
-      <div class="search-bar">
-        <span class="search-icon" aria-hidden="true">🔍</span>
-        <input
-          id="search-input"
-          type="search"
-          autocomplete="off"
-          autocorrect="off"
-          spellcheck="false"
-          placeholder="Trova per titolo, username, categoria, note…"
-          aria-label="Trova password"
-        />
-        <button id="search-clear" type="button" class="search-clear hidden" aria-label="Pulisci ricerca">✕</button>
+      <!-- Barra Trova sempre accessibile + Filtro per Email -->
+      <div class="search-row">
+        <div class="search-bar">
+          <span class="search-icon" aria-hidden="true">🔍</span>
+          <input
+            id="search-input"
+            type="search"
+            autocomplete="off"
+            autocorrect="off"
+            spellcheck="false"
+            placeholder="Trova per titolo, username, categoria, note…"
+            aria-label="Trova password"
+          />
+          <button id="search-clear" type="button" class="search-clear hidden" aria-label="Pulisci ricerca">✕</button>
+        </div>
+        <button id="btn-filter-email" type="button" class="btn-icon search-email-btn" aria-label="Filtra per email usata" title="Filtra per email usata">
+          ✉
+        </button>
       </div>
 
       <!-- Barra doppia 50% / 50%: Tutte e Preferiti -->
@@ -268,6 +273,14 @@
 
       <div id="detail-duplicate-box" class="info-box warning hidden"></div>
 
+      <div id="detail-common-card" class="card stack-sm hidden">
+        <div class="card-header-bar card-header-stack">
+          <h3>Campi comuni del servizio</h3>
+          <p class="item-subtitle">Valori condivisi tra tutti gli account di questo servizio</p>
+        </div>
+        <div id="detail-common-fields" class="stack-sm"></div>
+      </div>
+
       <div id="detail-fields" class="card stack-sm"></div>
 
       <div class="danger-zone-inline">
@@ -310,6 +323,13 @@
               <div class="service-logo-actions">
                 <button id="btn-choose-logo" type="button" class="btn btn-secondary btn-compact">Scegli logo</button>
                 <button id="btn-remove-logo" type="button" class="btn btn-danger-outline btn-compact hidden">Rimuovi</button>
+              </div>
+            </div>
+            <div id="editor-logo-fit-bar" class="logo-fit-bar hidden">
+              <span class="item-subtitle">Stile immagine</span>
+              <div class="segmented-control logo-fit-control" role="group" aria-label="Stile adattamento logo">
+                <button id="btn-logo-fit-contain" type="button" class="segmented-btn">Adatta</button>
+                <button id="btn-logo-fit-cover" type="button" class="segmented-btn">Riempi</button>
               </div>
             </div>
           </div>
@@ -356,6 +376,15 @@
               Account multipli
             </button>
           </div>
+
+          <div id="editor-common-fields-section" class="custom-fields-section hidden">
+            <div class="section-row">
+              <strong>Campi comuni del servizio</strong>
+              <button id="btn-add-common-field" type="button" class="btn btn-secondary btn-compact">+ Aggiungi campo</button>
+            </div>
+            <p class="item-subtitle">Dati condivisi da tutti gli account di questo servizio (es. Codice azienda, Server, Assistenza).</p>
+            <div id="editor-common-fields-list" class="stack-sm"></div>
+          </div>
         </section>
 
         <div id="editor-accounts-divider" class="editor-section-divider">
@@ -380,7 +409,7 @@
     <header class="sticky-header sub-header">
       <button id="settings-back" type="button" class="btn-text">← Indietro</button>
       <h2 class="sub-title">Impostazioni &amp; Backup</h2>
-      <span class="version-pill app-version">v1.10.1</span>
+      <span class="version-pill app-version">v1.11.0</span>
     </header>
 
     <main class="main-content stack">
@@ -712,7 +741,7 @@
           <p class="item-subtitle">Controlla se è presente una nuova versione su GitHub Pages senza perdere dati locali</p>
         </div>
         <p class="small-text">
-          Versione installata: <strong class="app-version">v1.10.1</strong>
+          Versione installata: <strong class="app-version">v1.11.0</strong>
         </p>
         <button id="btn-check-update" type="button" class="btn btn-secondary btn-full">
           Controlla aggiornamenti
@@ -731,7 +760,7 @@
       </section>
 
       <p class="version-footnote">
-        PW Vault <span class="app-version">v1.10.1</span> · PBKDF2-SHA256 (600.000) + AES-256-GCM
+        PW Vault <span class="app-version">v1.11.0</span> · PBKDF2-SHA256 (600.000) + AES-256-GCM
       </p>
     </main>
   </section>
@@ -751,6 +780,9 @@
       <div id="modal-actions" class="modal-actions"></div>
     </div>
   </div>
+
+  <!-- Indicatore swipe-back da bordo sinistro (stile iPhone) -->
+  <div id="edge-back-indicator" class="edge-back-indicator" aria-hidden="true">←</div>
 
   <!-- Toast feedback rapido -->
   <div id="toast" class="toast" role="status" aria-live="polite" aria-hidden="true"></div>

@@ -443,7 +443,86 @@ html[data-glass="on"] .sticky-header {
   gap: 8px;
 }
 
-/* Barra Trova */
+/* Barra Trova + Filtro Email */
+.search-row {
+  max-width: 680px;
+  margin: 10px auto 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.search-row .search-bar {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+}
+
+.search-email-btn {
+  min-width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  font-size: 1.08rem;
+}
+
+.search-email-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+
+.email-filter-option {
+  width: 100%;
+  min-height: 46px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.92rem;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.email-filter-option:active {
+  transform: scale(0.985);
+}
+
+.email-filter-option.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.email-filter-addr {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.email-filter-count {
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
 .search-bar {
   max-width: 680px;
   margin: 10px auto 0;
@@ -938,6 +1017,16 @@ html[data-glass="on"] .sticky-header {
   border-radius: inherit;
 }
 
+.avatar-custom-img.fit-contain {
+  object-fit: contain;
+  padding: 6%;
+}
+
+.avatar-custom-img.fit-cover {
+  object-fit: cover;
+  padding: 0;
+}
+
 .entry-avatar svg,
 .detail-avatar svg,
 .service-logo-preview svg,
@@ -1186,6 +1275,25 @@ html[data-glass="on"] .sticky-header {
   flex-wrap: wrap;
   justify-content: flex-end;
   flex-shrink: 0;
+}
+
+.logo-fit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 2px 0;
+}
+
+.logo-fit-control {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 168px;
+}
+
+.logo-fit-control .segmented-btn {
+  min-height: 28px;
+  padding: 4px 10px;
+  font-size: 0.8rem;
 }
 
 .detail-title-row {
@@ -2336,6 +2444,36 @@ html[data-glass="on"] .modal-backdrop {
 .radio-option input {
   margin-top: 3px;
   accent-color: var(--accent);
+}
+
+/* Indicatore swipe-back bordo sinistro (stile iPhone) */
+.edge-back-indicator {
+  position: fixed;
+  left: 10px;
+  top: 50%;
+  transform: translate(-54px, -50%) scale(0.8);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 90;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  font-weight: 700;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.edge-back-indicator.is-ready {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
 }
 
 /* Toast */

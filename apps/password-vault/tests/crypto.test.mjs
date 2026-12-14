@@ -858,3 +858,67 @@ test('categoryMeta (simboli SVG, emoji iPhone, colori): sanitizzazione, cifratur
     color: '#ec4899',
   });
 });
+
+test('logo fit (contain/cover) e campi comuni del servizio (commonFields): normalizzazione, cifratura e merge', async () => {
+  const sampleDataUrl =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+  assert.deepEqual(normalizeIcon({ type: 'custom', dataUrl: sampleDataUrl, fit: 'cover' }), {
+    type: 'custom',
+    dataUrl: sampleDataUrl,
+    fit: 'cover',
+  });
+  assert.deepEqual(normalizeIcon({ type: 'custom', dataUrl: sampleDataUrl, fit: 'contain' }), {
+    type: 'custom',
+    dataUrl: sampleDataUrl,
+    fit: 'contain',
+  });
+  // fit non valido viene ignorato mantenendo retrocompatibilità
+  assert.deepEqual(normalizeIcon({ type: 'custom', dataUrl: sampleDataUrl, fit: 'stretch' }), {
+    type: 'custom',
+    dataUrl: sampleDataUrl,
+  });
+
+  const data = createEmptyVaultData();
+  data.entries.push({
+    id: 'svc-common-1',
+    title: 'Google Workspace',
+    category: 'Mail',
+    icon: { type: 'custom', dataUrl: sampleDataUrl, fit: 'cover' },
+    commonFields: [
+      { id: 'cf-c1', label: 'Codice azienda', value: 'AZ-90210', secret: false },
+      { id: 'cf-c2', label: 'PIN amministratore', value: '4455', secret: true },
+    ],
+    accounts: [
+      { id: 'acc-1', label: 'Admin', email: 'admin@esempio.test', password: 'p1', updatedAt: '2026-06-01T10:00:00.000Z' },
+      { id: 'acc-2', label: 'Team', email: 'team@esempio.test', password: 'p2', updatedAt: '2026-06-01T10:00:00.000Z' },
+    ],
+    updatedAt: '2026-06-01T10:00:00.000Z',
+  });
+
+  const { envelope } = await createEncryptedVault('Common!2026', data, FAST_OPTS);
+  const serialized = serializeEnvelope(envelope);
+  assert.equal(serialized.includes('AZ-90210'), false);
+
+  const unlocked = await unlockVault(parseAndValidateEnvelope(serialized), 'Common!2026');
+  const restored = unlocked.data.entries[0];
+  assert.equal(restored.icon.fit, 'cover');
+  assert.equal(restored.commonFields.length, 2);
+  assert.equal(restored.commonFields[0].label, 'Codice azienda');
+  assert.equal(restored.commonFields[0].value, 'AZ-90210');
+  assert.equal(restored.commonFields[1].secret, true);
+
+  // Retrocompatibilità voce legacy senza commonFields
+  const legacyData = createEmptyVaultData();
+  legacyData.entries.push({
+    id: 'svc-legacy',
+    title: 'Vecchio Sito',
+    category: 'Varie',
+    accounts: [{ id: 'acc-l1', email: 'old@esempio.test', password: 'p0', updatedAt: '2026-01-01T10:00:00.000Z' }],
+    updatedAt: '2026-01-01T10:00:00.000Z',
+  });
+  const merged = mergeVaultData(legacyData, unlocked.data);
+  const byId = new Map(merged.data.entries.map((e) => [e.id, e]));
+  assert.deepEqual(byId.get('svc-legacy').commonFields, []);
+  assert.equal(byId.get('svc-common-1').commonFields.length, 2);
+});

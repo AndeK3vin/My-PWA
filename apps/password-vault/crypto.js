@@ -254,19 +254,22 @@ export function normalizeQuickEmails(rawList) {
   return result;
 }
 
+function normalizeCustomFieldsList(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  return rawList
+    .filter((f) => f && typeof f === 'object')
+    .map((f) => ({
+      id: typeof f.id === 'string' && f.id.trim() ? f.id : generateId(),
+      label: String(f.label ?? '').trim(),
+      value: String(f.value ?? ''),
+      secret: Boolean(f.secret),
+    }))
+    .filter((f) => f.label.length > 0 || f.value.length > 0);
+}
+
 export function normalizeAccount(raw, fallbackId = null) {
   const now = new Date().toISOString();
-  const customFields = Array.isArray(raw?.customFields)
-    ? raw.customFields
-        .filter((f) => f && typeof f === 'object')
-        .map((f) => ({
-          id: typeof f.id === 'string' && f.id.trim() ? f.id : generateId(),
-          label: String(f.label ?? '').trim(),
-          value: String(f.value ?? ''),
-          secret: Boolean(f.secret),
-        }))
-        .filter((f) => f.label.length > 0 || f.value.length > 0)
-    : [];
+  const customFields = normalizeCustomFieldsList(raw?.customFields);
 
   return {
     id: typeof raw?.id === 'string' && raw.id.trim() ? raw.id : fallbackId || generateId(),
@@ -300,6 +303,9 @@ export function normalizeIcon(rawIcon) {
       dataUrl.startsWith('data:image/webp;base64,') ||
       dataUrl.startsWith('data:image/jpeg;base64,');
     if (isAllowedMime && dataUrl.length <= 80000) {
+      if (rawIcon.fit === 'cover' || rawIcon.fit === 'contain') {
+        return { type: 'custom', dataUrl, fit: rawIcon.fit };
+      }
       return { type: 'custom', dataUrl };
     }
     return null;
@@ -350,6 +356,7 @@ export function normalizeEntry(raw) {
     url: String(raw?.url ?? '').trim(),
     favorite: Boolean(raw?.favorite),
     icon: normalizeIcon(raw?.icon),
+    commonFields: normalizeCustomFieldsList(raw?.commonFields),
     accounts,
     createdAt,
     updatedAt,

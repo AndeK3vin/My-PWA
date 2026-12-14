@@ -823,7 +823,7 @@ export function renderEntryAvatar(el, { title = '', icon = null } = {}, category
     el.style.background = '#ffffff';
     el.style.borderColor = 'var(--border)';
     const img = document.createElement('img');
-    img.className = 'avatar-custom-img';
+    img.className = `avatar-custom-img ${icon.fit === 'cover' ? 'fit-cover' : 'fit-contain'}`;
     img.src = icon.dataUrl;
     img.alt = '';
     el.appendChild(img);
@@ -849,11 +849,32 @@ export function renderEntryAvatar(el, { title = '', icon = null } = {}, category
   el.textContent = (String(title || '')[0] || '?').toUpperCase();
 }
 
+function encodeCanvasCompact(canvas) {
+  let dataUrl = '';
+  try {
+    const webp = canvas.toDataURL('image/webp', 0.86);
+    if (webp.startsWith('data:image/webp;base64,')) {
+      dataUrl = webp;
+    }
+  } catch {
+    // Fallback PNG sotto
+  }
+  if (!dataUrl) {
+    dataUrl = canvas.toDataURL('image/png');
+  }
+  return dataUrl;
+}
+
 /**
- * Ridimensiona in locale un'immagine scelta da Foto/File a `size x size` px
- * e la codifica come Data URL compatta (WebP o PNG) da cifrare dentro il vault.
+ * Ridimensiona in locale un'immagine scelta da Foto/File preservando le proporzioni
+ * originali (senza ritaglio), così l'utente può cambiare Adatta / Riempi anche in seguito.
  */
-export function processLogoImageFile(file, fitMode = 'contain', size = 96) {
+export function processLogoImageFile(file, maxSizeOrLegacyFit = 128, legacySize = 128) {
+  const maxDim =
+    typeof maxSizeOrLegacyFit === 'number'
+      ? maxSizeOrLegacyFit
+      : Number(legacySize) || 128;
+
   return new Promise((resolve, reject) => {
     if (!file || !String(file.type || '').startsWith('image/')) {
       reject(new Error('Seleziona un file immagine valido.'));
@@ -866,57 +887,30 @@ export function processLogoImageFile(file, fitMode = 'contain', size = 96) {
       const img = new Image();
       img.onerror = () => reject(new Error('Formato immagine non supportato dal browser.'));
       img.onload = () => {
+        const iw = img.naturalWidth || img.width;
+        const ih = img.naturalHeight || img.height;
+        const scale = Math.min(1, maxDim / Math.max(iw, ih, 1));
+        const targetW = Math.max(1, Math.round(iw * scale));
+        const targetH = Math.max(1, Math.round(ih * scale));
+
         const canvas = document.createElement('canvas');
-        canvas.width = size;
-        canvas.height = size;
+        canvas.width = targetW;
+        canvas.height = targetH;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
           reject(new Error('Canvas 2D non disponibile.'));
           return;
         }
 
-        ctx.clearRect(0, 0, size, size);
+        ctx.clearRect(0, 0, targetW, targetH);
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(img, 0, 0, targetW, targetH);
 
-        const iw = img.naturalWidth || img.width;
-        const ih = img.naturalHeight || img.height;
-
-        if (fitMode === 'cover') {
-          const scale = Math.max(size / iw, size / ih);
-          const drawW = iw * scale;
-          const drawH = ih * scale;
-          const dx = (size - drawW) / 2;
-          const dy = (size - drawH) / 2;
-          ctx.drawImage(img, dx, dy, drawW, drawH);
-        } else {
-          const pad = Math.round(size * 0.06);
-          const maxDim = size - pad * 2;
-          const scale = Math.min(maxDim / iw, maxDim / ih);
-          const drawW = iw * scale;
-          const drawH = ih * scale;
-          const dx = (size - drawW) / 2;
-          const dy = (size - drawH) / 2;
-          ctx.drawImage(img, dx, dy, drawW, drawH);
-        }
-
-        let dataUrl = '';
-        try {
-          const webp = canvas.toDataURL('image/webp', 0.86);
-          if (webp.startsWith('data:image/webp;base64,')) {
-            dataUrl = webp;
-          }
-        } catch {
-          // Fallback PNG sotto
-        }
-
-        if (!dataUrl) {
-          dataUrl = canvas.toDataURL('image/png');
-        }
-
-        if (dataUrl.length > 78000 && size > 64) {
+        const dataUrl = encodeCanvasCompact(canvas);
+        if (dataUrl.length > 78000 && maxDim > 64) {
           // Riduciamo leggermente per garantire sempre dimensioni compatte nel backup JSON
-          processLogoImageFile(file, fitMode, 64).then(resolve, reject);
+          processLogoImageFile(file, Math.max(64, Math.floor(maxDim * 0.72))).then(resolve, reject);
           return;
         }
 
@@ -925,5 +919,90 @@ export function processLogoImageFile(file, fitMode = 'contain', size = 96) {
       img.src = String(reader.result || '');
     };
     reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * Rimuove eventuali bordi trasparenti da un vecchio logo `dataUrl`
+ * (es. loghi salvati prima della modalità non distruttiva) quando si sceglie "Riempi".
+ */
+export function trimTransparentBoundsDataUrl(dataUrl) {
+  return new Promise((resolve) => {
+    if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) {
+      resolve(dataUrl);
+      return;
+    }
+
+    const img = new Image();
+    img.onerror = () => resolve(dataUrl);
+    img.onload = () => {
+      const w = img.naturalWidth || img.width;
+      const h = img.naturalHeight || img.height;
+      if (!w || !h) {
+        resolve(dataUrl);
+        return;
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(dataUrl);
+        return;
+      }
+
+      ctx.drawImage(img, 0, 0, w, h);
+      let imageData;
+      try {
+        imageData = ctx.getImageData(0, 0, w, h);
+      } catch {
+        resolve(dataUrl);
+        return;
+      }
+
+      const data = imageData.data;
+      let minX = w;
+      let minY = h;
+      let maxX = -1;
+      let maxY = -1;
+
+      for (let y = 0; y < h; y += 1) {
+        for (let x = 0; x < w; x += 1) {
+          if (data[(y * w + x) * 4 + 3] > 10) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+
+      if (maxX < minX || maxY < minY) {
+        resolve(dataUrl);
+        return;
+      }
+
+      const trimW = maxX - minX + 1;
+      const trimH = maxY - minY + 1;
+      // Ritaglia solo se c'è effettivamente un margine trasparente visibile (>= 2px su almeno un lato)
+      if (minX < 2 && minY < 2 && w - 1 - maxX < 2 && h - 1 - maxY < 2) {
+        resolve(dataUrl);
+        return;
+      }
+
+      const out = document.createElement('canvas');
+      out.width = trimW;
+      out.height = trimH;
+      const outCtx = out.getContext('2d');
+      if (!outCtx) {
+        resolve(dataUrl);
+        return;
+      }
+      outCtx.drawImage(canvas, minX, minY, trimW, trimH, 0, 0, trimW, trimH);
+      const trimmed = encodeCanvasCompact(out);
+      resolve(trimmed && trimmed.length <= 78000 ? trimmed : dataUrl);
+    };
+    img.src = dataUrl;
   });
 }
