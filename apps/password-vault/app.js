@@ -57,7 +57,7 @@ import {
   shouldAutoWipeVault,
 } from './storage.js';
 
-const APP_VERSION = 'v1.11.0';
+const APP_VERSION = 'v1.11.1';
 const PROTECTED_CATEGORY = 'Varie';
 const PREDEFINED_CATEGORY_SET = new Set(DEFAULT_CATEGORIES);
 
@@ -449,8 +449,29 @@ function lockVault(reasonMessage = null) {
   state.inactivityTimerId = null;
 
   $('entries-list').replaceChildren();
+  $('categories-grid').replaceChildren();
+  $('dashboard-duplicates-pill').textContent = '';
+  $('dashboard-duplicates-pill').classList.add('hidden');
+  $('detail-title').textContent = '';
+  $('detail-category').textContent = '';
+  $('detail-updated').textContent = '';
+  $('detail-avatar').replaceChildren();
+  $('detail-accounts-bar').replaceChildren();
+  $('detail-duplicate-box').textContent = '';
+  $('detail-duplicate-box').classList.add('hidden');
+  $('detail-common-fields').replaceChildren();
+  $('detail-common-card').classList.add('hidden');
   $('detail-fields').replaceChildren();
+  $('entry-title').value = '';
+  $('entry-url').value = '';
+  $('editor-logo-preview').replaceChildren();
+  $('editor-common-fields-list').replaceChildren();
+  $('editor-common-fields-section').classList.add('hidden');
   $('editor-accounts-container').replaceChildren();
+  $('settings-categories-list').replaceChildren();
+  $('settings-quick-emails-list').replaceChildren();
+  $('new-category-input').value = '';
+  $('new-quick-email-input').value = '';
   $('search-input').value = '';
   $('search-clear').classList.add('hidden');
   $('unlock-password').value = '';

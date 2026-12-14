@@ -1019,7 +1019,7 @@ html[data-glass="on"] .sticky-header {
 
 .avatar-custom-img.fit-contain {
   object-fit: contain;
-  padding: 6%;
+  padding: 0;
 }
 
 .avatar-custom-img.fit-cover {
@@ -2380,8 +2380,8 @@ html[data-glass="on"] .modal-backdrop {
   width: 56px;
   height: 56px;
   border-radius: 16px;
-  border: 1px solid var(--border);
-  background: #ffffff;
+  border: none;
+  background: transparent;
   overflow: hidden;
   display: flex;
   align-items: center;
@@ -2392,8 +2392,8 @@ html[data-glass="on"] .modal-backdrop {
   width: 36px;
   height: 36px;
   border-radius: 9px;
-  border: 1px solid var(--border);
-  background: #ffffff;
+  border: none;
+  background: transparent;
   overflow: hidden;
   display: flex;
   align-items: center;

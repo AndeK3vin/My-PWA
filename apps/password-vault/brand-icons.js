@@ -820,8 +820,8 @@ export function renderEntryAvatar(el, { title = '', icon = null } = {}, category
   el.style.borderColor = '';
 
   if (icon?.type === 'custom' && typeof icon.dataUrl === 'string' && icon.dataUrl) {
-    el.style.background = '#ffffff';
-    el.style.borderColor = 'var(--border)';
+    el.style.background = 'transparent';
+    el.style.borderColor = 'transparent';
     const img = document.createElement('img');
     img.className = `avatar-custom-img ${icon.fit === 'cover' ? 'fit-cover' : 'fit-contain'}`;
     img.src = icon.dataUrl;
